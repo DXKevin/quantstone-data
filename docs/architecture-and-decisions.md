@@ -1065,6 +1065,11 @@ quantstone-data/
 - 测试：pytest；
 - Python 检查：Ruff。
 
+Linux 常驻部署使用单个 `quantstone-data.service`：Vite 只负责开发和生成 `web/dist`，正式
+运行时由 FastAPI 在 API 路由之后挂载构建产物，Uvicorn 同时提供管理界面、`/api/v1`、
+`/health` 和 `/docs`，统一监听 5173。服务仍只允许一个 Uvicorn worker；用户级 systemd
+服务加入 `default.target`，配合 `quantadmin` linger 实现服务器启动后自动运行。
+
 SQLite 只用于当前单进程后端。每个连接启用 WAL、`busy_timeout=60000`、
 `synchronous=NORMAL` 和外键检查。采集发布、目录导入发布与年度合并共享一把进程内 Catalog
 短事务锁；文件下载、解析、审核和 Parquet 合并不占用这把锁。分区发布必须在锁内完成文件移动、

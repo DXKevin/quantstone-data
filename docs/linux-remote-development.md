@@ -67,10 +67,11 @@ cd /home/quantadmin/project/quantstone-data
 ./scripts/quantstone-dev.sh start
 ```
 
-同一内网的浏览器可访问 `http://<服务器内网IP>:5173`。Vite 已将 `/api` 和 `/health`
-代理到服务器本机 `127.0.0.1:8000`，浏览器不需要直接请求 8000 端口。防火墙只应向可信
-内网开放 5173 端口。脚本通过用户级 systemd 持续运行服务，并支持 `stop`、`restart`、
-`status` 和 `logs`；当前用户未启用 linger，因此服务器重启后的自动启动仍需另行配置。
+同一内网的浏览器可访问 `http://<服务器内网IP>:5173`。部署模式由一个 Uvicorn 进程同时
+提供 FastAPI API 与 `web/dist` 静态文件，`/api/v1`、`/health` 和 `/docs` 均使用同一端口；
+Vite 仅用于开发。防火墙只需向可信内网开放 5173。固定用户服务为
+`quantstone-data.service`，管理脚本支持 `stop`、`restart`、`status` 和 `logs`。
+`quantadmin` 已启用 linger，服务已加入用户 `default.target`，服务器启动后无需交互登录。
 
 当前后台任务线程、取消集合、供应商并发门和限流器都在进程内，因此后端只能运行一个 Uvicorn
 worker，不能使用 `--workers` 启动多进程。任务线程数不设统一上限，但同一数据集串行、同一

@@ -1,0 +1,16 @@
+[Unit]
+Description=QuantStone Data web and API service
+Wants=network-online.target
+After=network-online.target local-fs.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/quantadmin/project/quantstone-data
+EnvironmentFile=/home/quantadmin/project/quantstone-data/.env
+ExecStart=/home/quantadmin/project/quantstone-data/.venv/bin/uvicorn quantstone_data.main:app --host 0.0.0.0 --port 5173
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=default.target

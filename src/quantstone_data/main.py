@@ -4,6 +4,7 @@ from pathlib import Path
 from time import perf_counter
 
 from fastapi import FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 
 from .background import BackgroundJobExecutor
 from .catalog import router as catalog_router
@@ -35,9 +36,16 @@ from .registry import router as registry_router
 from .storage_api import router as storage_router
 
 
-def create_app(database_url: str | None = None, data_root: str | Path | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    data_root: str | Path | None = None,
+    web_dist: str | Path | None = None,
+) -> FastAPI:
     session_factory = create_session_factory(database_url or default_database_url())
     resolved_data_root = Path(data_root or default_data_root()).resolve()
+    resolved_web_dist = Path(
+        web_dist or Path(__file__).resolve().parents[2] / "web" / "dist"
+    ).resolve()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -150,6 +158,9 @@ def create_app(database_url: str | None = None, data_root: str | Path | None = N
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    if (resolved_web_dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=resolved_web_dist, html=True), name="web")
 
     return app
 

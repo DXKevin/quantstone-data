@@ -129,7 +129,12 @@ npm run dev
 
 管理界面默认位于 `http://127.0.0.1:5173`。
 
-Linux 可以使用管理脚本同时启动前后端，并允许同一局域网中的浏览器访问：
+部署时先构建前端，再安装仓库中的 `deploy/quantstone-data.service` 为用户级 systemd
+服务。FastAPI 同时提供 API 和 `web/dist` 静态文件，只运行一个 Uvicorn worker：
+
+```bash
+./scripts/install-service.sh
+```
 
 ```bash
 ./scripts/quantstone-dev.sh start
@@ -138,9 +143,10 @@ Linux 可以使用管理脚本同时启动前后端，并允许同一局域网�
 ./scripts/quantstone-dev.sh stop
 ```
 
-脚本通过用户级 systemd 持续运行服务，将前端和后端绑定到 `0.0.0.0`，前端默认使用
-5173 端口。其他电脑访问 `http://<服务器内网IP>:5173`；浏览器的 `/api` 请求由 Vite
-转发到服务器本机 8000 端口。运行日志通过脚本的 `logs` 子命令读取，文件位于 `var/logs/`。
+固定服务监听 `0.0.0.0:5173`。其他电脑访问 `http://<服务器内网IP>:5173`，API 位于同源
+`/api/v1`，接口文档位于 `/docs`。Vite 仅用于开发，不作为常驻部署进程。管理脚本通过
+`systemctl --user` 管理 `quantstone-data.service`，日志通过用户 journal 读取。服务器已为
+`quantadmin` 启用 linger，因此无需登录即可随系统启动用户服务。
 
 当前管理界面支持数据集管理、采集任务创建、任务记录查看，以及手动文件上传到 staging。
 侧栏使用统一的“数据集”入口，页面内可在“数据集”和“预置契约”之间切换。数据集支持由用户创建大类；既可在大类卡片右上角快速添加或移动数据集，也可在大类管理区域集中添加、移动或移出数据集。大类只用于目录组织，不改变数据契约、采集或存储。
