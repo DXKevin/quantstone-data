@@ -19,7 +19,9 @@
 > 2026-12-03 更新：部署已改为单个用户级 `quantstone-data.service`。FastAPI 同时提供
 > `web/dist` 与 API，统一监听 `0.0.0.0:5173`；服务已 enabled/active，`quantadmin`
 > `Linger=yes`，可随服务器启动且无需登录。根页面、`/health`、`/docs` 均实测返回 200。
-> Vite 不再作为常驻进程，仍保留开发和构建用途。
+> Vite 不再作为常驻进程，仍保留开发和构建用途。代码已提交为 `043ef0a`；向
+> `origin/main` 连续推送 3 次均因 SSH 连接被远端关闭而失败，本地分支暂时领先远端，待网络
+> 恢复后执行 `git push origin main`。
 
 > 2026-11-28 更新：THS 板块分钟续采任务 `6c614607` 已成功发布到 2023-01-16，随后在
 > 2023-01-17 因上游响应未传完（`IncompleteRead`）执行失败。执行框架现已将该异常纳入
