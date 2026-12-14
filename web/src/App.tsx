@@ -39,11 +39,12 @@ import {
 import CollectionJobs from "./CollectionJobs";
 import DatasetPreview from "./DatasetPreview";
 import OverviewPage from "./OverviewPage";
+import CollectionSchedules from "./CollectionSchedules";
 
 type View = "list" | "create" | "edit" | "metadata" | "detail";
 type Area = "overview" | "datasets" | "collection";
 type DatasetSection = "registry" | "presets";
-type CollectionSection = "jobs" | "capabilities";
+type CollectionSection = "jobs" | "capabilities" | "schedules";
 type CollectionRequest = { datasetId: string; operation: CollectionPurpose };
 
 interface FieldDraft {
@@ -106,6 +107,7 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.localStorage.getItem("qs-sidebar-collapsed") === "1");
   const [datasetSection, setDatasetSection] = useState<DatasetSection>("registry");
   const [collectionSection, setCollectionSection] = useState<CollectionSection>("jobs");
+  const [scheduleDatasetId, setScheduleDatasetId] = useState<string | null>(null);
   const [collectionRequest, setCollectionRequest] = useState<CollectionRequest | null>(null);
   const [collectionJobRequest, setCollectionJobRequest] = useState<string | null>(null);
   const [view, setView] = useState<View>("list");
@@ -207,6 +209,12 @@ function App() {
             onJobRequestHandled={() => setCollectionJobRequest(null)}
           />
         )}
+        {area === "collection" && collectionSection === "schedules" && (
+          <CollectionSchedules datasets={datasets} requestedDatasetId={scheduleDatasetId}
+            onRequestHandled={() => setScheduleDatasetId(null)}
+            onOpenJob={(id) => { setCollectionJobRequest(id); setCollectionSection("jobs"); }}
+            navigation={<CollectionTabs selected="schedules" onSelect={setCollectionSection} />} />
+        )}
         {area === "collection" && collectionSection === "capabilities" && (
           <CollectorCatalog collectors={collectors} navigation={<CollectionTabs selected="capabilities" onSelect={setCollectionSection} />} />
         )}
@@ -262,6 +270,11 @@ function App() {
             onEdit={() => setView("edit")}
             onEditMetadata={() => setView("metadata")}
             categories={categories}
+            onSchedule={() => {
+              setScheduleDatasetId(selected.id);
+              setCollectionSection("schedules");
+              setArea("collection");
+            }}
             onCollect={(operation) => {
               setCollectionRequest({ datasetId: selected.id, operation });
               setCollectionSection("jobs");
@@ -291,6 +304,7 @@ function CollectionTabs(props: { selected: CollectionSection; onSelect: (section
   return (
     <div className="section-tabs" aria-label="采集页面">
       <button className={props.selected === "jobs" ? "active" : ""} onClick={() => props.onSelect("jobs")}><Activity size={16} />任务</button>
+      <button className={props.selected === "schedules" ? "active" : ""} onClick={() => props.onSelect("schedules")}><Activity size={16} />定时任务</button>
       <button className={props.selected === "capabilities" ? "active" : ""} onClick={() => props.onSelect("capabilities")}><Cable size={16} />采集能力</button>
     </div>
   );
@@ -982,7 +996,7 @@ function DatasetMetadataForm(props: { dataset: DatasetDetail; onCancel: () => vo
   );
 }
 
-function DatasetDetailView(props: { dataset: DatasetDetail; categories: DatasetCategory[]; onBack: () => void; onEdit: () => void; onEditMetadata: () => void; onCollect: (operation: CollectionPurpose) => void; onChanged: (dataset: DatasetDetail) => void }) {
+function DatasetDetailView(props: { dataset: DatasetDetail; categories: DatasetCategory[]; onBack: () => void; onEdit: () => void; onEditMetadata: () => void; onCollect: (operation: CollectionPurpose) => void; onSchedule: () => void; onChanged: (dataset: DatasetDetail) => void }) {
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1014,7 +1028,7 @@ function DatasetDetailView(props: { dataset: DatasetDetail; categories: DatasetC
 
       <DatasetCategoryAssignment dataset={dataset} categories={props.categories} onChanged={props.onChanged} />
 
-      <DatasetCollectionActions dataset={dataset} onCollect={props.onCollect} />
+      <DatasetCollectionActions dataset={dataset} onCollect={props.onCollect} onSchedule={props.onSchedule} />
 
       <DatasetPreview dataset={dataset} />
 
@@ -1062,7 +1076,7 @@ function DatasetCategoryAssignment({ dataset, categories, onChanged }: { dataset
   );
 }
 
-function DatasetCollectionActions({ dataset, onCollect }: { dataset: DatasetDetail; onCollect: (operation: CollectionPurpose) => void }) {
+function DatasetCollectionActions({ dataset, onCollect, onSchedule }: { dataset: DatasetDetail; onCollect: (operation: CollectionPurpose) => void; onSchedule: () => void }) {
   const [readiness, setReadiness] = useState<CollectionReadiness | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1091,6 +1105,10 @@ function DatasetCollectionActions({ dataset, onCollect }: { dataset: DatasetDeta
           const label = isInitial && !initialRequired ? "首次采集已完成" : purposeLabels[binding.purpose];
           return <button type="button" className={isInitial ? "primary-button" : "secondary-button"} disabled={disabled} key={binding.purpose} onClick={() => onCollect(binding.purpose)}><RefreshCw size={15} />{label}</button>;
         })}
+        {dataset.collection_bindings.some((binding) => binding.purpose === "incremental") && (
+          <button type="button" className="secondary-button" onClick={onSchedule}
+            disabled={dataset.status !== "active" || !readiness || initialRequired}>设置定时更新</button>
+        )}
         {!dataset.collection_bindings.length && <span className="collection-empty">该数据集尚未绑定采集器操作。</span>}
       </div>
       {dataset.status !== "active" && <p className="collection-hint">请先启用数据集，再开始首次采集。</p>}

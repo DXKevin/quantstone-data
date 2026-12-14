@@ -826,6 +826,26 @@ def create_collection_job(
     request: Request,
     session: SessionDep,
 ) -> CollectionJobRead:
+    job = build_collection_job(payload, request.app.state.data_root, session)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    log_event(
+        "collection_job_created",
+        job_id=job.id,
+        dataset_id=job.dataset_id,
+        operation=job.operation,
+        input_method=job.input_method,
+        collector=job.collector_key,
+        collector_operation=job.collector_operation,
+    )
+    return serialize_job(job)
+
+
+def build_collection_job(
+    payload: CollectionJobCreate, data_root: Path, session: Session,
+) -> CollectionJob:
+    """构造并校验任务；由调用方决定事务边界。"""
     dataset = session.get(Dataset, payload.dataset_id)
     if dataset is None:
         raise HTTPException(status_code=404, detail="dataset not found")
@@ -863,7 +883,7 @@ def create_collection_job(
                 status_code=409,
                 detail=f"交易日历尚无已发布数据，请先采集交易日历：{calendar_id}",
             )
-        if not (request.app.state.data_root / calendar_catalog.file_path).is_file():
+        if not (data_root / calendar_catalog.file_path).is_file():
             raise HTTPException(
                 status_code=409,
                 detail=f"交易日历文件缺失，请重新发布交易日历：{calendar_id}",
@@ -948,19 +968,7 @@ def create_collection_job(
         ),
         parameters=parameters,
     )
-    session.add(job)
-    session.commit()
-    session.refresh(job)
-    log_event(
-        "collection_job_created",
-        job_id=job.id,
-        dataset_id=job.dataset_id,
-        operation=job.operation,
-        input_method=job.input_method,
-        collector=job.collector_key,
-        collector_operation=job.collector_operation,
-    )
-    return serialize_job(job)
+    return job
 
 
 def _resolve_collection_binding(
@@ -1107,6 +1115,10 @@ def _execute_collection_job_background(job_id: str, session_factory, data_root: 
     status_code=status.HTTP_202_ACCEPTED,
 )
 def execute_collection_job(job_id: str, request: Request, session: SessionDep) -> CollectionJobRead:
+    return enqueue_collection_job(job_id, request.app.state, session)
+
+
+def enqueue_collection_job(job_id: str, state, session: Session) -> CollectionJobRead:
     job = session.get(CollectionJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="collection job not found")
@@ -1120,7 +1132,7 @@ def execute_collection_job(job_id: str, request: Request, session: SessionDep) -
     operation = get_operation(job.collector_key, job.collector_operation)
     if operation is None or job.dataset_id not in operation.datasets:
         raise HTTPException(status_code=409, detail="dataset has no executable collector")
-    data_root: Path = request.app.state.data_root
+    data_root: Path = state.data_root
     with _JOB_STATE_LOCK:
         session.refresh(job)
         if job.status != CollectionJobStatus.CREATED.value:
@@ -1130,12 +1142,12 @@ def execute_collection_job(job_id: str, request: Request, session: SessionDep) -
         job.error = None
         session.commit()
         try:
-            request.app.state.background_executor.submit(
+            state.background_executor.submit(
                 job.id,
                 partial(
                     _execute_collection_job_background,
                     job.id,
-                    request.app.state.session_factory,
+                    state.session_factory,
                     data_root,
                 ),
                 resource_key=(

@@ -114,6 +114,14 @@ def upgrade_sqlite_schema(engine: Engine) -> None:
             )
         if "storage_policy" not in dataset_columns:
             connection.execute(text("ALTER TABLE datasets ADD COLUMN storage_policy JSON"))
+        if "schedule_id" not in job_columns:
+            connection.execute(
+                text("ALTER TABLE collection_jobs ADD COLUMN schedule_id VARCHAR(36)")
+            )
+        if "scheduled_for" not in job_columns:
+            connection.execute(
+                text("ALTER TABLE collection_jobs ADD COLUMN scheduled_for DATETIME")
+            )
         if "collector_operation" not in job_columns:
             connection.execute(
                 text("ALTER TABLE collection_jobs ADD COLUMN collector_operation VARCHAR(128)")

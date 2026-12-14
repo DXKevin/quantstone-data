@@ -21,11 +21,13 @@ from .models import (
     CatalogPartition,
     CollectionJob,
     CollectionRun,
+    CollectionSchedule,
     Dataset,
     DatasetField,
     DatasetSchemaVersion,
     MaintenanceJob,
 )
+from .schedules import SCHEDULE_LOCK
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -79,6 +81,9 @@ def build_deletion_review(session: Session, data_root: Path, ids: list[str]) -> 
         raise HTTPException(status_code=404, detail=f"数据集不存在：{'、'.join(missing)}")
 
     blockers: list[str] = []
+    for schedule in session.scalars(select(CollectionSchedule)):
+        if set(dataset_ids).intersection(schedule.output_dataset_ids):
+            blockers.append(f"请先删除关联定时任务：{schedule.dataset_id}（{schedule.id}）")
     items: list[dict] = []
     root = data_root.resolve()
     for dataset in sorted(datasets, key=lambda item: item.id):
@@ -160,6 +165,11 @@ def review_dataset_deletion(
 
 @router.post("/batch-delete")
 def delete_datasets(payload: DeletionCommit, request: Request, session: SessionDep) -> dict:
+    with SCHEDULE_LOCK:
+        return _delete_datasets(payload, request, session)
+
+
+def _delete_datasets(payload: DeletionCommit, request: Request, session: Session) -> dict:
     review = build_deletion_review(session, request.app.state.data_root, payload.dataset_ids)
     if review["blockers"]:
         raise HTTPException(status_code=409, detail="；".join(review["blockers"]))

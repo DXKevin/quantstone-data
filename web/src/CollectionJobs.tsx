@@ -508,7 +508,7 @@ export default function CollectionJobs({ datasets, collectors, navigation, reque
               return (
               <div className="job-block" key={job.id} id={`job-${job.id}`}>
               <div className={expanded ? "job-row clickable expanded" : "job-row clickable"} onClick={() => void toggleJob(job)}>
-                <span className="job-identity"><strong>{outputDatasetIds.length > 1 ? `联合更新 · ${outputDatasetIds.length} 个数据集` : datasetName(datasets, job.dataset_id)}</strong>{outputDatasetIds.map((id) => <code key={id}>{id}</code>)}<small>{job.id.slice(0, 8)} · 创建于 {formatDateTime(job.created_at)}</small>{job.retry_of_job_id && <small>重试自 {job.retry_of_job_id.slice(0, 8)}</small>}<small>{expanded ? "点击收起明细" : "点击查看明细"}</small></span>
+                <span className="job-identity"><strong>{outputDatasetIds.length > 1 ? `联合更新 · ${outputDatasetIds.length} 个数据集` : datasetName(datasets, job.dataset_id)}</strong>{outputDatasetIds.map((id) => <code key={id}>{id}</code>)}<small>{job.id.slice(0, 8)} · 创建于 {formatDateTime(job.created_at)}</small>{job.schedule_id && <small>定时触发 · {job.scheduled_for ? formatDateTime(job.scheduled_for) : "—"}</small>}{job.retry_of_job_id && <small>重试自 {job.retry_of_job_id.slice(0, 8)}</small>}<small>{expanded ? "点击收起明细" : "点击查看明细"}</small></span>
                 <span>{operationLabels[job.operation]}</span>
                 <span className="job-source"><strong>{inputLabels[job.input_method]}</strong>{job.collector_key && <code>{job.collector_key}</code>}{job.collector_operation && <code>{job.collector_operation}</code>}</span>
                 <span>{job.start_date ? <>{job.start_date}<br />至 {job.end_date}</> : "自动计算"}</span>

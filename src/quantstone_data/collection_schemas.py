@@ -1,8 +1,8 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_serializer, model_validator
 
 
 class CollectionOperation(StrEnum):
@@ -66,6 +66,8 @@ class CollectionJobRead(BaseModel):
     collector_key: str | None
     collector_operation: str | None
     parameters: dict[str, Any]
+    schedule_id: str | None = None
+    scheduled_for: datetime | None = None
     retry_of_job_id: str | None
     source_file_name: str | None
     staged_path: str | None
@@ -74,6 +76,12 @@ class CollectionJobRead(BaseModel):
     error: str | None
     created_at: datetime
     updated_at: datetime
+
+    @field_serializer("scheduled_for")
+    def serialize_scheduled_for(self, value):
+        if value is None:
+            return None
+        return (value.replace(tzinfo=UTC) if value.tzinfo is None else value).isoformat()
 
 
 class CollectionReadiness(BaseModel):

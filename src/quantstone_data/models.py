@@ -125,6 +125,8 @@ class CollectionJob(Base):
     collector_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     collector_operation: Mapped[str | None] = mapped_column(String(128), nullable=True)
     parameters: Mapped[dict] = mapped_column(JSON, default=dict)
+    schedule_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     retry_of_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     source_file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     staged_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -230,3 +232,27 @@ class ImportJob(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class CollectionSchedule(Base):
+    __tablename__ = "collection_schedules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(
+        ForeignKey("datasets.id", ondelete="RESTRICT"), unique=True
+    )
+    output_dataset_ids: Mapped[list[str]] = mapped_column(JSON)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    frequency: Mapped[str] = mapped_column(String(16))
+    time_of_day: Mapped[str] = mapped_column(String(5))
+    weekdays: Mapped[list[int]] = mapped_column(JSON, default=list)
+    day_of_month: Mapped[int] = mapped_column(Integer, default=1)
+    end_date_offset_days: Mapped[int] = mapped_column(Integer, default=0)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -33,6 +33,8 @@ from .maintenance import recover_interrupted_maintenance_jobs
 from .maintenance import router as maintenance_router
 from .overview import router as overview_router
 from .registry import router as registry_router
+from .schedules import CollectionScheduler
+from .schedules import router as schedules_router
 from .storage_api import router as storage_router
 
 
@@ -108,10 +110,14 @@ def create_app(
             )
         executor = BackgroundJobExecutor()
         app.state.background_executor = executor
+        scheduler = CollectionScheduler(app.state)
+        app.state.collection_scheduler = scheduler
+        scheduler.start()
         log_event("application_started", data_root=resolved_data_root)
         try:
             yield
         finally:
+            scheduler.shutdown()
             executor.shutdown()
             log_event("application_stopped")
 
@@ -123,6 +129,7 @@ def create_app(
     app.include_router(dataset_categories_router, prefix="/api/v1")
     app.include_router(dataset_presets_router, prefix="/api/v1")
     app.include_router(collection_router, prefix="/api/v1")
+    app.include_router(schedules_router, prefix="/api/v1")
     app.include_router(catalog_router, prefix="/api/v1")
     app.include_router(collectors_router, prefix="/api/v1")
     app.include_router(overview_router, prefix="/api/v1")

@@ -222,7 +222,32 @@ export interface CollectorDefinition {
   operations: CollectorOperation[];
 }
 
+export interface CollectionScheduleInput {
+  dataset_id: string;
+  enabled: boolean;
+  frequency: "daily" | "weekly" | "monthly";
+  time_of_day: string;
+  weekdays: number[];
+  day_of_month: number;
+  end_date_offset_days: number;
+}
+
+export interface CollectionSchedule extends CollectionScheduleInput {
+  id: string;
+  output_dataset_ids: string[];
+  timezone: string;
+  next_run_at: string | null;
+  last_triggered_at: string | null;
+  last_job_id: string | null;
+  last_status: string | null;
+  last_message: string | null;
+  last_job_status: CollectionJobStatus | null;
+  last_job_error: string | null;
+}
+
 export interface CollectionJob {
+  schedule_id: string | null;
+  scheduled_for: string | null;
   id: string;
   dataset_id: string;
   operation: CollectionOperation;
@@ -500,6 +525,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  listSchedules: () => request<CollectionSchedule[]>("/api/v1/collection-schedules"),
+  saveSchedule: (payload: CollectionScheduleInput, id?: string) =>
+    request<CollectionSchedule>(`/api/v1/collection-schedules${id ? `/${id}` : ""}`, {
+      method: id ? "PUT" : "POST", body: JSON.stringify(payload),
+    }),
+  toggleSchedule: (id: string, enabled: boolean) =>
+    request<CollectionSchedule>(`/api/v1/collection-schedules/${id}`, {
+      method: "PATCH", body: JSON.stringify({ enabled }),
+    }),
+  deleteSchedule: (id: string) => request<void>(`/api/v1/collection-schedules/${id}`, { method: "DELETE" }),
   listDatasets: () => request<DatasetSummary[]>("/api/v1/datasets"),
   listDatasetCategories: () => request<DatasetCategory[]>("/api/v1/dataset-categories"),
   createDatasetCategory: (payload: { name: string; description: string | null }) =>
