@@ -206,6 +206,12 @@ def test_api_initial_incremental_repair_and_read(api, tmp_path, monkeypatch):
         lambda token, suffix: ["510000.SH" if suffix == ".SH" else "159000.SZ"],
     )
     monkeypatch.setattr(pcf, "_call_page", page)
+    monkeypatch.setattr(
+        pcf, "_request",
+        lambda name, token, params, fields: page(
+            name, token, params["end_date"], params["offset"], fields, params["ts_code"]
+        ),
+    )
     with TestClient(app) as client:
         cal = contract("trade_cal")
         assert client.post("/api/v1/datasets", json=cal.model_dump(mode="json")).status_code == 201
@@ -285,3 +291,79 @@ def test_basket_rejects_ignored_etf_filter(monkeypatch):
     monkeypatch.setattr(pcf, "_call_page", lambda *args: [row_for("etf_sh_cons")])
     with pytest.raises(CollectionError, match="未按 ETF 代码过滤"):
         pcf._fetch_pages("etf_sh_cons", "token", "2026-12-11", ["ts_code"], "510999.SH")
+
+
+def test_range_cancel_retry_reuses_cache_and_publishes_daily(tmp_path, monkeypatch):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from quantstone_data.collection import _CANCEL_REQUESTS
+    from quantstone_data.collectors.tushare_cn_etf import pcf_range
+    from quantstone_data.main import create_app
+    from quantstone_data.models import CatalogPartition
+
+    api = "etf_sh_cons"
+    app = create_app(f"sqlite:///{tmp_path / 'test.db'}", data_root=tmp_path / "data")
+    monkeypatch.setenv("TUSHARE_TOKEN", "test")
+    monkeypatch.setattr(pcf, "_basket_codes", lambda *a: ["510000.SH", "510001.SH"])
+    calls = []
+    cancel_once = True
+
+    def fetch(name, context, code, start, end, fields):
+        nonlocal cancel_once
+        assert start == date(2026, 12, 11) and end == date(2026, 12, 14)
+        calls.append(code)
+        if code == "510001.SH" and cancel_once:
+            cancel_once = False
+            _CANCEL_REQUESTS.add(context.job_id)
+            pcf_range.check_cancel(context)
+        return [{**row_for(api), "ts_code": code, "trade_date": day}
+                for day in ["20261211", "20261214"]]
+
+    monkeypatch.setattr(pcf_range, "fetch_range", fetch)
+
+    def wait(client, job_id):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            job = client.get(f"/api/v1/collection-jobs/{job_id}").json()
+            if job["status"] not in {"running", "queued"}:
+                return job
+            time.sleep(.01)
+        pytest.fail("job did not finish")
+
+    with TestClient(app) as client:
+        cal = contract("trade_cal")
+        assert client.post("/api/v1/datasets", json=cal.model_dump(mode="json")).status_code == 201
+        assert client.post(f"/api/v1/datasets/{cal.id}/activate").status_code == 200
+        path = app.state.data_root / "calendar.parquet"
+        path.parent.mkdir(exist_ok=True)
+        pq.write_table(pa.table({"cal_date": [date(2026, 12, 11), date(2026, 12, 14)],
+                                "is_open": [1, 1]}), path)
+        with app.state.session_factory() as session:
+            session.add(CatalogPartition(dataset_id=cal.id, partition_key="snapshot",
+                        file_path="calendar.parquet", row_count=2, size_bytes=path.stat().st_size,
+                        sha256="test", collection_run_id="calendar"))
+            session.commit()
+        c = contract(api)
+        assert client.post("/api/v1/datasets", json=c.model_dump(mode="json")).status_code == 201
+        assert client.post(f"/api/v1/datasets/{c.id}/activate").status_code == 200
+        job = client.post("/api/v1/collection-jobs", json={
+            "dataset_id": c.id, "operation": "initial", "input_method": "collector",
+            "start_date": "2026-12-11", "end_date": "2026-12-14",
+        }).json()
+        assert client.post(f"/api/v1/collection-jobs/{job['id']}/execute").status_code == 202
+        assert wait(client, job["id"])["status"] == "cancelled"
+        original_cache = app.state.data_root / "staging" / job["id"] / "_range_cache"
+        assert original_cache.is_dir()
+        retry = client.post(f"/api/v1/collection-jobs/{job['id']}/retry")
+        assert retry.status_code == 201
+        retry_id = retry.json()["id"]
+        assert client.post(f"/api/v1/collection-jobs/{retry_id}/execute").status_code == 202
+        assert wait(client, retry_id)["status"] == "succeeded"
+        assert calls == ["510000.SH", "510001.SH", "510001.SH"]
+        assert not original_cache.exists()
+        assert not (app.state.data_root / "staging" / retry_id / "_range_cache").exists()
+        rows = client.get(f"/api/v1/datasets/{c.id}/rows").json()["rows"]
+        assert len(rows) == 4
+        assert {r["trade_date"] for r in rows} == {"2026-12-11", "2026-12-14"}

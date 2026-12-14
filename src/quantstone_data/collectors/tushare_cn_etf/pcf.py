@@ -163,24 +163,35 @@ def collect(api_name: str, context: CollectionContext, parameters: dict, fields:
     trade_date = parameters["trade_date"]
     source_fields = [field.get("source_name") or field["name"] for field in fields]
     rows, pages = [], 0
-    codes = (
-        _basket_codes(context.token, ".SH" if "sh" in api_name else ".SZ")
-        if (api_name.endswith("_cons"))
-        else [None]
+    use_range = (
+        api_name.endswith("_cons") and context.range_start is not None
+        and context.range_end is not None and context.range_start < context.range_end
     )
-    for index, code in enumerate(codes):
-        batch, count = _fetch_pages(api_name, context.token, trade_date, source_fields, code)
-        rows.extend(batch)
-        pages += count
-        if index % 25 == 0 or index + 1 == len(codes):
-            log_event(
-                "etf_pcf_progress",
-                run_id=context.run_id,
-                dataset_id=dataset_id,
-                completed=index + 1,
-                total=len(codes),
-                row_count=len(rows),
-            )
+    if use_range:
+        from .pcf_range import cached_day
+
+        rows, queried_etfs = cached_day(api_name, context, trade_date, source_fields)
+        codes = []
+    else:
+        codes = (
+            _basket_codes(context.token, ".SH" if "sh" in api_name else ".SZ")
+            if (api_name.endswith("_cons"))
+            else [None]
+        )
+        for index, code in enumerate(codes):
+            batch, count = _fetch_pages(api_name, context.token, trade_date, source_fields, code)
+            rows.extend(batch)
+            pages += count
+            if index % 25 == 0 or index + 1 == len(codes):
+                log_event(
+                    "etf_pcf_progress",
+                    run_id=context.run_id,
+                    dataset_id=dataset_id,
+                    completed=index + 1,
+                    total=len(codes),
+                    row_count=len(rows),
+                )
+        queried_etfs = len(codes) if api_name.endswith("_cons") else None
     normalized = [
         {
             field["name"]: _normalize(
@@ -207,8 +218,9 @@ def collect(api_name: str, context: CollectionContext, parameters: dict, fields:
             "api": api_name,
             "api_url": load_api_url(),
             "trade_date": trade_date,
-            "pages": pages,
-            "queried_etfs": len(codes) if api_name.endswith("_cons") else None,
+            "pages": None if use_range else pages,
+            "queried_etfs": queried_etfs,
+            "fetch_mode": "code_date_range" if use_range else "daily",
             "universe": "etf_basic L/D/P" if api_name.endswith("_cons") else None,
             "page_size": PAGE_SIZES[api_name],
         },

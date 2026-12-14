@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,10 @@ class RateLimitExceeded(RuntimeError):
         self.retry_after = retry_after
 
 
+class CollectionCancelled(RuntimeError):
+    """采集器在请求边界响应取消，不标记为供应商失败。"""
+
+
 @dataclass(frozen=True)
 class CollectionContext:
     run_id: str
@@ -18,6 +24,10 @@ class CollectionContext:
     token: str
     current_artifact_path: Path | None = None
     data_root: Path | None = None
+    range_start: date | None = None
+    range_end: date | None = None
+    job_id: str | None = None
+    cancel_requested: Callable[[], bool] | None = None
 
 
 @dataclass(frozen=True)
