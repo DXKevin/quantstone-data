@@ -27,7 +27,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
-from .collection_protocol import CollectionContext, RateLimitExceeded
+from .collection_protocol import CollectionCancelled, CollectionContext, RateLimitExceeded
 from .collection_schemas import (
     CollectionJobCreate,
     CollectionJobRead,
@@ -394,6 +394,13 @@ def _execute_daily_job(
     ]
     reports: list[dict] = []
     token = _load_collector_credential(job.collector_key)
+    # retry 会创建新任务；同数据集任务已由执行器串行化，转移旧任务的范围缓存。
+    if job.retry_of_job_id:
+        previous_cache = data_root / "staging" / job.retry_of_job_id / "_range_cache"
+        current_cache = data_root / "staging" / job.id / "_range_cache"
+        if previous_cache.is_dir() and not current_cache.exists():
+            current_cache.parent.mkdir(parents=True, exist_ok=True)
+            previous_cache.rename(current_cache)
     for trade_date in _trading_dates(
         dataset,
         job.start_date,
@@ -438,7 +445,11 @@ def _execute_daily_job(
         session.commit()
 
         run_directory = data_root / "staging" / job.id / run.id
-        context = CollectionContext(run.id, run_directory, token, data_root=data_root)
+        context = CollectionContext(
+            run.id, run_directory, token, data_root=data_root,
+            range_start=job.start_date, range_end=job.end_date, job_id=job.id,
+            cancel_requested=lambda job_id=job.id: job_id in _CANCEL_REQUESTS,
+        )
         try:
             log_event(
                 "collection_run_started",
@@ -455,6 +466,8 @@ def _execute_daily_job(
                 partial(operation.function, context, {"trade_date": partition_key}, fields),
                 job_id=job.id,
             )
+            if job.id in _CANCEL_REQUESTS:
+                raise CollectionCancelled("采集已取消，已发布分区保留")
             if result.skipped:
                 run.status = "skipped"
                 run.error = result.skip_reason
@@ -549,6 +562,13 @@ def _execute_daily_job(
                     run=run,
                 )
             shutil.rmtree(run_directory, ignore_errors=True)
+        except CollectionCancelled as error:
+            run.status = "cancelled"
+            run.error = str(error)
+            job.status = CollectionJobStatus.CANCELLED.value
+            session.commit()
+            session.refresh(job)
+            return serialize_job(job)
         except Exception as error:
             run_id = run.id
             job_id = job.id
@@ -577,6 +597,8 @@ def _execute_daily_job(
                 raise HTTPException(status_code=502, detail=message) from error
             raise
 
+    if job.status not in {"review_failed", "failed"}:
+        shutil.rmtree(data_root / "staging" / job.id / "_range_cache", ignore_errors=True)
     report_path = data_root / "staging" / job.id / "review.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     aggregate = {
@@ -1405,6 +1427,15 @@ def collection_job_progress(
     succeeded = counts.get("succeeded", 0)
     failed = counts.get("failed", 0)
     processed = succeeded + failed
+    range_progress = None
+    range_progress_path = (
+        request.app.state.data_root / "staging" / job_id / "_range_cache" / "progress.json"
+    )
+    if range_progress_path.is_file():
+        try:
+            range_progress = json.loads(range_progress_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            range_progress = None
     started_at = _as_utc(
         session.scalar(
             select(func.min(CollectionRun.created_at)).where(CollectionRun.job_id == job_id)
@@ -1464,6 +1495,14 @@ def collection_job_progress(
         "eta_seconds": eta_seconds,
         "expected_finish_at": expected_finish_at,
         "eta_basis": eta_basis,
+        "range_stage": range_progress.get("stage") if range_progress else None,
+        "range_completed": range_progress.get("completed") if range_progress else None,
+        "range_total": range_progress.get("total") if range_progress else None,
+        "range_percent": (
+            round(range_progress["completed"] * 100 / range_progress["total"], 1)
+            if range_progress and range_progress.get("total")
+            else None
+        ),
     }
 
 
