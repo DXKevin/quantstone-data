@@ -1,6 +1,7 @@
 """篮子按代码拉取多日范围；任务级磁盘缓存供原日分区审核发布链路读取。"""
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
@@ -12,6 +13,16 @@ from ...logging_config import log_event
 from ..tushare_cn_stock.stock_basic import CollectionError
 
 MAX_OFFSET = 100000
+
+
+def write_progress(root, completed, total, stage="fetching_codes"):
+    path = root / "progress.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps({"stage": stage, "completed": completed, "total": total}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
 
 
 def check_cancel(context):
@@ -101,6 +112,7 @@ def cached_day(api, context, day, fields):
             db.execute("INSERT INTO meta VALUES ('signature', ?)", (signature,))
             db.commit()
         codes = db.execute("SELECT code, done FROM codes ORDER BY code").fetchall()
+        write_progress(root, sum(done for _code, done in codes), len(codes))
         for index, (code, done) in enumerate(codes):
             check_cancel(context)
             if done:
@@ -122,6 +134,7 @@ def cached_day(api, context, day, fields):
             )
             db.execute("UPDATE codes SET done=1 WHERE code=?", (code,))
             db.commit()
+            write_progress(root, index + 1, len(codes))
             if index % 25 == 0 or index + 1 == len(codes):
                 log_event(
                     "etf_pcf_range_progress",
@@ -133,6 +146,7 @@ def cached_day(api, context, day, fields):
                     start_date=str(start),
                     end_date=str(end),
                 )
+        write_progress(root, len(codes), len(codes), "publishing_dates")
         return [
             json.loads(r[0])
             for r in db.execute(

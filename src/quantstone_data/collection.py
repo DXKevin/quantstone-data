@@ -1427,6 +1427,15 @@ def collection_job_progress(
     succeeded = counts.get("succeeded", 0)
     failed = counts.get("failed", 0)
     processed = succeeded + failed
+    range_progress = None
+    range_progress_path = (
+        request.app.state.data_root / "staging" / job_id / "_range_cache" / "progress.json"
+    )
+    if range_progress_path.is_file():
+        try:
+            range_progress = json.loads(range_progress_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            range_progress = None
     started_at = _as_utc(
         session.scalar(
             select(func.min(CollectionRun.created_at)).where(CollectionRun.job_id == job_id)
@@ -1486,6 +1495,14 @@ def collection_job_progress(
         "eta_seconds": eta_seconds,
         "expected_finish_at": expected_finish_at,
         "eta_basis": eta_basis,
+        "range_stage": range_progress.get("stage") if range_progress else None,
+        "range_completed": range_progress.get("completed") if range_progress else None,
+        "range_total": range_progress.get("total") if range_progress else None,
+        "range_percent": (
+            round(range_progress["completed"] * 100 / range_progress["total"], 1)
+            if range_progress and range_progress.get("total")
+            else None
+        ),
     }
 
 

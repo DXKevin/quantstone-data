@@ -38,6 +38,15 @@
 - 下一步观察上述任务结果；范围拉取期间日分区进度会停留在首日，ETF 代码进度在任务日志
   `etf_pcf_range_progress`。2016 年以后尚未创建/启动；切勿在这些任务运行时重启服务。
 
+## 2026-12-14 更新：年度范围采集进度显示
+
+- 年度篮子范围拉取的代码进度已写入任务 staging 的 `_range_cache/progress.json`，采集任务
+  进度 API 返回 `range_stage`、`range_completed`、`range_total`、`range_percent`。
+- 任务页面会显示“正在拉取 ETF X / 总数”以及随后“正在归档日期”，解决范围拉取阶段已在
+  工作但日期完成数不变化、页面看不到进度的问题。
+- 已通过 `ruff check .`、完整后端测试和 `web/npm run build`。当前运行中的 2015 年篮子
+  任务仍使用已加载的旧进程，待其完成后再重启服务加载此显示改动。
+
 ## 2026-12-14 当前交接：ETF PCF 四数据集（优先阅读）
 
 - 新增沪深篮子 `etf_sh_cons` / `etf_sz_cons` 和申赎清单 `etf_bs_sh_detail` /

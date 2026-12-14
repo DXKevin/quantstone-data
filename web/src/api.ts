@@ -298,6 +298,10 @@ export interface CollectionProgress {
   eta_seconds: number | null;
   expected_finish_at: string | null;
   eta_basis: "running_rate" | "history" | "insufficient_data" | null;
+  range_stage: "fetching_codes" | "publishing_dates" | null;
+  range_completed: number | null;
+  range_total: number | null;
+  range_percent: number | null;
 }
 
 export interface CollectionJobPage {

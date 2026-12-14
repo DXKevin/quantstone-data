@@ -856,6 +856,10 @@ function formatProgress(progress: CollectionProgress) {
       ? `已发布 ${progress.succeeded} / ${progress.expected_total}`
       : `已发布 ${progress.succeeded}`,
   ];
+  if (progress.range_total !== null && progress.range_completed !== null) {
+    const label = progress.range_stage === "publishing_dates" ? "正在归档日期" : "正在拉取 ETF";
+    parts.push(`${label} ${progress.range_completed} / ${progress.range_total}（${progress.range_percent ?? 0}%）`);
+  }
   if (progress.percent !== null) parts.push(`${progress.percent}%`);
   if (progress.failed) parts.push(`失败 ${progress.failed}`);
   if (progress.latest_partition) parts.push(`最新 ${progress.latest_partition}`);
