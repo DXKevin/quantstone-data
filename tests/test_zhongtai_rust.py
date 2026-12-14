@@ -26,10 +26,11 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     source = tmp_path / "20240102"
     source.mkdir()
     rows = []
-    for code in ("600000", "510300"):
+    for code in ("600000", "510300", "519888", "501001", "113001"):
         row = ["0"] * width
         row[0:3] = [code, "20240102093000", "1.234"]
         row[9] = "TRADE"
+        row[178:180] = ["18446744073709551615", "123"]
         if width == 201:
             row[199] = "T111"
         rows.append(",".join(row))
@@ -51,7 +52,10 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     convert_day(source, tmp_path / "python")
     for kind in ("stock", "etf"):
         name = f"20240102/l2_depth_{kind}.parquet"
-        assert pq.read_table(tmp_path / "rust" / name).equals(
+        table = pq.read_table(tmp_path / "rust" / name)
+        assert table.num_rows == 2
+        assert table["bid_trade_max_duration"].to_pylist() == [None, "18446744073709551615"]
+        assert table.equals(
             pq.read_table(tmp_path / "python" / name)
         )
     rerun = subprocess.run([str(BIN), str(source), str(tmp_path / "rust")], capture_output=True)

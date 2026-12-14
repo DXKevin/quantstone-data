@@ -312,8 +312,18 @@ def _zhongtai_snapshot_fields() -> list[dict[str, str | bool | None]]:
         ("weighted_avg_offer_px", "float64", "加权平均委卖价格", "WeightedAvgOfferPx"),
         ("total_bid_number", "int64", "买入总笔数", "TotalBidNumber"),
         ("total_offer_number", "int64", "卖出总笔数", "TotalOfferNumber"),
-        ("bid_trade_max_duration", "int64", "买入成交最大等待时间", "BidTradeMaxDuration"),
-        ("offer_trade_max_duration", "int64", "卖出成交最大等待时间", "OfferTradeMaxDuration"),
+        (
+            "bid_trade_max_duration", "string",
+            "买入成交最大等待时间；原始整数文本，保留超出int64的"
+            "18446744073709551615，特殊值语义待核实",
+            "BidTradeMaxDuration",
+        ),
+        (
+            "offer_trade_max_duration", "string",
+            "卖出成交最大等待时间；原始整数文本，保留超出int64的"
+            "18446744073709551615，特殊值语义待核实",
+            "OfferTradeMaxDuration",
+        ),
         ("num_bid_orders", "int64", "买方委托价位数", "NumBidOrders"),
         ("num_offer_orders", "int64", "卖方委托价位数", "NumOfferOrders"),
         ("withdraw_buy_number", "int64", "买入撤单笔数", "WithdrawBuyNumber"),

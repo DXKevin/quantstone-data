@@ -7,6 +7,8 @@ def test_zhongtai_sh_code_classification() -> None:
     assert instrument_kind("688001") == "stock"
     assert instrument_kind("510300") == "etf"
     assert instrument_kind("113001") is None
+    assert instrument_kind("519888") is None
+    assert instrument_kind("501001") is None
 
 
 def test_snapshot_source_is_maximal_v2_and_contract_has_metadata() -> None:

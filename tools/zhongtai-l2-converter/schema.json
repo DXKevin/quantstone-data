@@ -1433,17 +1433,17 @@
   },
   {
     "name": "bid_trade_max_duration",
-    "data_type": "int64",
+    "data_type": "string",
     "nullable": true,
-    "description": "买入成交最大等待时间",
+    "description": "买入成交最大等待时间；原始整数文本，保留超出int64的18446744073709551615，特殊值语义待核实",
     "unit": null,
     "source_name": "BidTradeMaxDuration"
   },
   {
     "name": "offer_trade_max_duration",
-    "data_type": "int64",
+    "data_type": "string",
     "nullable": true,
-    "description": "卖出成交最大等待时间",
+    "description": "卖出成交最大等待时间；原始整数文本，保留超出int64的18446744073709551615，特殊值语义待核实",
     "unit": null,
     "source_name": "OfferTradeMaxDuration"
   },
