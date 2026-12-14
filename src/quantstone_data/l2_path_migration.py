@@ -14,6 +14,8 @@ L2_DATASET_IDS = (
     "tb_xxlpd.cn.stock.l2_trade.sz",
     "zhongtai.cn.stock.l2_order.sz",
     "zhongtai.cn.stock.l2_trade.sz",
+    "zhongtai.cn.stock.l2_depth.sh",
+    "zhongtai.cn.etf.l2_depth.sh",
 )
 COMPACT_DATE = re.compile(r"^\d{8}$")
 

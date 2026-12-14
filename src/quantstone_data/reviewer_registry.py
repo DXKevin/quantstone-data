@@ -25,6 +25,10 @@ from .reviewers.tushare.cn.stock.trade_cal import REVIEWER as TUSHARE_TRADE_CAL
 from .reviewers.wind.l2 import ORDER_REVIEWER as WIND_L2_ORDER
 from .reviewers.wind.l2 import TRADE_REVIEWER as WIND_L2_TRADE
 from .reviewers.wind.l2 import ZHONGTAI_ORDER_REVIEWER as ZHONGTAI_L2_ORDER
+from .reviewers.wind.l2 import (
+    ZHONGTAI_SH_ETF_DEPTH_REVIEWER,
+    ZHONGTAI_SH_STOCK_DEPTH_REVIEWER,
+)
 from .reviewers.wind.l2 import ZHONGTAI_TRADE_REVIEWER as ZHONGTAI_L2_TRADE
 
 
@@ -68,6 +72,8 @@ REVIEWERS = _build_registry(
         WIND_L2_TRADE,
         ZHONGTAI_L2_ORDER,
         ZHONGTAI_L2_TRADE,
+        ZHONGTAI_SH_STOCK_DEPTH_REVIEWER,
+        ZHONGTAI_SH_ETF_DEPTH_REVIEWER,
     )
 )
 

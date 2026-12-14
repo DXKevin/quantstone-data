@@ -1,0 +1,1674 @@
+[
+  {
+    "name": "symbol",
+    "data_type": "string",
+    "nullable": false,
+    "description": "上交所证券代码",
+    "unit": null,
+    "source_name": "SecurityID"
+  },
+  {
+    "name": "trade_date",
+    "data_type": "date",
+    "nullable": false,
+    "description": "交易日，由原始日期目录确定",
+    "unit": null,
+    "source_name": "目录日期"
+  },
+  {
+    "name": "snapshot_time",
+    "data_type": "int64",
+    "nullable": false,
+    "description": "业务时间，YYYYMMDDHHMMSS",
+    "unit": null,
+    "source_name": "DateTime"
+  },
+  {
+    "name": "pre_close_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "昨收价",
+    "unit": null,
+    "source_name": "PreClosePx"
+  },
+  {
+    "name": "open_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "开盘价",
+    "unit": null,
+    "source_name": "OpenPx"
+  },
+  {
+    "name": "high_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最高价",
+    "unit": null,
+    "source_name": "HighPx"
+  },
+  {
+    "name": "low_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最低价",
+    "unit": null,
+    "source_name": "LowPx"
+  },
+  {
+    "name": "last_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最新价",
+    "unit": null,
+    "source_name": "LastPx"
+  },
+  {
+    "name": "total_volume_trade",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "成交总量",
+    "unit": "股/份",
+    "source_name": "TotalVolumeTrade"
+  },
+  {
+    "name": "total_value_trade",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "成交总金额",
+    "unit": "元",
+    "source_name": "TotalValueTrade"
+  },
+  {
+    "name": "instrument_status",
+    "data_type": "string",
+    "nullable": true,
+    "description": "交易状态",
+    "unit": null,
+    "source_name": "InstrumentStatus"
+  },
+  {
+    "name": "bid_price_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买1价",
+    "unit": null,
+    "source_name": "BidPrice[1]"
+  },
+  {
+    "name": "bid_price_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买2价",
+    "unit": null,
+    "source_name": "BidPrice[2]"
+  },
+  {
+    "name": "bid_price_3",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买3价",
+    "unit": null,
+    "source_name": "BidPrice[3]"
+  },
+  {
+    "name": "bid_price_4",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买4价",
+    "unit": null,
+    "source_name": "BidPrice[4]"
+  },
+  {
+    "name": "bid_price_5",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买5价",
+    "unit": null,
+    "source_name": "BidPrice[5]"
+  },
+  {
+    "name": "bid_price_6",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买6价",
+    "unit": null,
+    "source_name": "BidPrice[6]"
+  },
+  {
+    "name": "bid_price_7",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买7价",
+    "unit": null,
+    "source_name": "BidPrice[7]"
+  },
+  {
+    "name": "bid_price_8",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买8价",
+    "unit": null,
+    "source_name": "BidPrice[8]"
+  },
+  {
+    "name": "bid_price_9",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买9价",
+    "unit": null,
+    "source_name": "BidPrice[9]"
+  },
+  {
+    "name": "bid_price_10",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申买10价",
+    "unit": null,
+    "source_name": "BidPrice[10]"
+  },
+  {
+    "name": "bid_order_qty_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买1量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[1]"
+  },
+  {
+    "name": "bid_order_qty_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买2量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[2]"
+  },
+  {
+    "name": "bid_order_qty_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买3量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[3]"
+  },
+  {
+    "name": "bid_order_qty_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买4量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[4]"
+  },
+  {
+    "name": "bid_order_qty_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买5量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[5]"
+  },
+  {
+    "name": "bid_order_qty_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买6量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[6]"
+  },
+  {
+    "name": "bid_order_qty_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买7量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[7]"
+  },
+  {
+    "name": "bid_order_qty_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买8量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[8]"
+  },
+  {
+    "name": "bid_order_qty_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买9量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[9]"
+  },
+  {
+    "name": "bid_order_qty_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买10量",
+    "unit": "股/份",
+    "source_name": "BidOrderQty[10]"
+  },
+  {
+    "name": "bid_num_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买1实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[1]"
+  },
+  {
+    "name": "bid_num_orders_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买2实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[2]"
+  },
+  {
+    "name": "bid_num_orders_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买3实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[3]"
+  },
+  {
+    "name": "bid_num_orders_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买4实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[4]"
+  },
+  {
+    "name": "bid_num_orders_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买5实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[5]"
+  },
+  {
+    "name": "bid_num_orders_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买6实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[6]"
+  },
+  {
+    "name": "bid_num_orders_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买7实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[7]"
+  },
+  {
+    "name": "bid_num_orders_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买8实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[8]"
+  },
+  {
+    "name": "bid_num_orders_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买9实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[9]"
+  },
+  {
+    "name": "bid_num_orders_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买10实际总委托笔数",
+    "unit": null,
+    "source_name": "BidNumOrders[10]"
+  },
+  {
+    "name": "bid_order_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第1笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[1]"
+  },
+  {
+    "name": "bid_order_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第2笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[2]"
+  },
+  {
+    "name": "bid_order_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第3笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[3]"
+  },
+  {
+    "name": "bid_order_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第4笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[4]"
+  },
+  {
+    "name": "bid_order_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第5笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[5]"
+  },
+  {
+    "name": "bid_order_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第6笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[6]"
+  },
+  {
+    "name": "bid_order_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第7笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[7]"
+  },
+  {
+    "name": "bid_order_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第8笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[8]"
+  },
+  {
+    "name": "bid_order_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第9笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[9]"
+  },
+  {
+    "name": "bid_order_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第10笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[10]"
+  },
+  {
+    "name": "bid_order_11",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第11笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[11]"
+  },
+  {
+    "name": "bid_order_12",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第12笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[12]"
+  },
+  {
+    "name": "bid_order_13",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第13笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[13]"
+  },
+  {
+    "name": "bid_order_14",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第14笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[14]"
+  },
+  {
+    "name": "bid_order_15",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第15笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[15]"
+  },
+  {
+    "name": "bid_order_16",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第16笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[16]"
+  },
+  {
+    "name": "bid_order_17",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第17笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[17]"
+  },
+  {
+    "name": "bid_order_18",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第18笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[18]"
+  },
+  {
+    "name": "bid_order_19",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第19笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[19]"
+  },
+  {
+    "name": "bid_order_20",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第20笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[20]"
+  },
+  {
+    "name": "bid_order_21",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第21笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[21]"
+  },
+  {
+    "name": "bid_order_22",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第22笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[22]"
+  },
+  {
+    "name": "bid_order_23",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第23笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[23]"
+  },
+  {
+    "name": "bid_order_24",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第24笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[24]"
+  },
+  {
+    "name": "bid_order_25",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第25笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[25]"
+  },
+  {
+    "name": "bid_order_26",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第26笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[26]"
+  },
+  {
+    "name": "bid_order_27",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第27笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[27]"
+  },
+  {
+    "name": "bid_order_28",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第28笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[28]"
+  },
+  {
+    "name": "bid_order_29",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第29笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[29]"
+  },
+  {
+    "name": "bid_order_30",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第30笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[30]"
+  },
+  {
+    "name": "bid_order_31",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第31笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[31]"
+  },
+  {
+    "name": "bid_order_32",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第32笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[32]"
+  },
+  {
+    "name": "bid_order_33",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第33笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[33]"
+  },
+  {
+    "name": "bid_order_34",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第34笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[34]"
+  },
+  {
+    "name": "bid_order_35",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第35笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[35]"
+  },
+  {
+    "name": "bid_order_36",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第36笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[36]"
+  },
+  {
+    "name": "bid_order_37",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第37笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[37]"
+  },
+  {
+    "name": "bid_order_38",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第38笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[38]"
+  },
+  {
+    "name": "bid_order_39",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第39笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[39]"
+  },
+  {
+    "name": "bid_order_40",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第40笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[40]"
+  },
+  {
+    "name": "bid_order_41",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第41笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[41]"
+  },
+  {
+    "name": "bid_order_42",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第42笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[42]"
+  },
+  {
+    "name": "bid_order_43",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第43笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[43]"
+  },
+  {
+    "name": "bid_order_44",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第44笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[44]"
+  },
+  {
+    "name": "bid_order_45",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第45笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[45]"
+  },
+  {
+    "name": "bid_order_46",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第46笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[46]"
+  },
+  {
+    "name": "bid_order_47",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第47笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[47]"
+  },
+  {
+    "name": "bid_order_48",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第48笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[48]"
+  },
+  {
+    "name": "bid_order_49",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第49笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[49]"
+  },
+  {
+    "name": "bid_order_50",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申买一前第50笔订单数量",
+    "unit": "股/份",
+    "source_name": "BidOrders[50]"
+  },
+  {
+    "name": "offer_price_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖1价",
+    "unit": null,
+    "source_name": "OfferPrice[1]"
+  },
+  {
+    "name": "offer_price_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖2价",
+    "unit": null,
+    "source_name": "OfferPrice[2]"
+  },
+  {
+    "name": "offer_price_3",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖3价",
+    "unit": null,
+    "source_name": "OfferPrice[3]"
+  },
+  {
+    "name": "offer_price_4",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖4价",
+    "unit": null,
+    "source_name": "OfferPrice[4]"
+  },
+  {
+    "name": "offer_price_5",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖5价",
+    "unit": null,
+    "source_name": "OfferPrice[5]"
+  },
+  {
+    "name": "offer_price_6",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖6价",
+    "unit": null,
+    "source_name": "OfferPrice[6]"
+  },
+  {
+    "name": "offer_price_7",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖7价",
+    "unit": null,
+    "source_name": "OfferPrice[7]"
+  },
+  {
+    "name": "offer_price_8",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖8价",
+    "unit": null,
+    "source_name": "OfferPrice[8]"
+  },
+  {
+    "name": "offer_price_9",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖9价",
+    "unit": null,
+    "source_name": "OfferPrice[9]"
+  },
+  {
+    "name": "offer_price_10",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "申卖10价",
+    "unit": null,
+    "source_name": "OfferPrice[10]"
+  },
+  {
+    "name": "offer_order_qty_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖1量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[1]"
+  },
+  {
+    "name": "offer_order_qty_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖2量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[2]"
+  },
+  {
+    "name": "offer_order_qty_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖3量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[3]"
+  },
+  {
+    "name": "offer_order_qty_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖4量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[4]"
+  },
+  {
+    "name": "offer_order_qty_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖5量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[5]"
+  },
+  {
+    "name": "offer_order_qty_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖6量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[6]"
+  },
+  {
+    "name": "offer_order_qty_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖7量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[7]"
+  },
+  {
+    "name": "offer_order_qty_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖8量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[8]"
+  },
+  {
+    "name": "offer_order_qty_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖9量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[9]"
+  },
+  {
+    "name": "offer_order_qty_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖10量",
+    "unit": "股/份",
+    "source_name": "OfferOrderQty[10]"
+  },
+  {
+    "name": "offer_num_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖1实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[1]"
+  },
+  {
+    "name": "offer_num_orders_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖2实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[2]"
+  },
+  {
+    "name": "offer_num_orders_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖3实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[3]"
+  },
+  {
+    "name": "offer_num_orders_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖4实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[4]"
+  },
+  {
+    "name": "offer_num_orders_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖5实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[5]"
+  },
+  {
+    "name": "offer_num_orders_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖6实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[6]"
+  },
+  {
+    "name": "offer_num_orders_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖7实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[7]"
+  },
+  {
+    "name": "offer_num_orders_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖8实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[8]"
+  },
+  {
+    "name": "offer_num_orders_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖9实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[9]"
+  },
+  {
+    "name": "offer_num_orders_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖10实际总委托笔数",
+    "unit": null,
+    "source_name": "OfferNumOrders[10]"
+  },
+  {
+    "name": "offer_order_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第1笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[1]"
+  },
+  {
+    "name": "offer_order_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第2笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[2]"
+  },
+  {
+    "name": "offer_order_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第3笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[3]"
+  },
+  {
+    "name": "offer_order_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第4笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[4]"
+  },
+  {
+    "name": "offer_order_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第5笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[5]"
+  },
+  {
+    "name": "offer_order_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第6笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[6]"
+  },
+  {
+    "name": "offer_order_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第7笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[7]"
+  },
+  {
+    "name": "offer_order_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第8笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[8]"
+  },
+  {
+    "name": "offer_order_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第9笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[9]"
+  },
+  {
+    "name": "offer_order_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第10笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[10]"
+  },
+  {
+    "name": "offer_order_11",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第11笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[11]"
+  },
+  {
+    "name": "offer_order_12",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第12笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[12]"
+  },
+  {
+    "name": "offer_order_13",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第13笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[13]"
+  },
+  {
+    "name": "offer_order_14",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第14笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[14]"
+  },
+  {
+    "name": "offer_order_15",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第15笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[15]"
+  },
+  {
+    "name": "offer_order_16",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第16笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[16]"
+  },
+  {
+    "name": "offer_order_17",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第17笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[17]"
+  },
+  {
+    "name": "offer_order_18",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第18笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[18]"
+  },
+  {
+    "name": "offer_order_19",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第19笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[19]"
+  },
+  {
+    "name": "offer_order_20",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第20笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[20]"
+  },
+  {
+    "name": "offer_order_21",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第21笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[21]"
+  },
+  {
+    "name": "offer_order_22",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第22笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[22]"
+  },
+  {
+    "name": "offer_order_23",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第23笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[23]"
+  },
+  {
+    "name": "offer_order_24",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第24笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[24]"
+  },
+  {
+    "name": "offer_order_25",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第25笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[25]"
+  },
+  {
+    "name": "offer_order_26",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第26笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[26]"
+  },
+  {
+    "name": "offer_order_27",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第27笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[27]"
+  },
+  {
+    "name": "offer_order_28",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第28笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[28]"
+  },
+  {
+    "name": "offer_order_29",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第29笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[29]"
+  },
+  {
+    "name": "offer_order_30",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第30笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[30]"
+  },
+  {
+    "name": "offer_order_31",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第31笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[31]"
+  },
+  {
+    "name": "offer_order_32",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第32笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[32]"
+  },
+  {
+    "name": "offer_order_33",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第33笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[33]"
+  },
+  {
+    "name": "offer_order_34",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第34笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[34]"
+  },
+  {
+    "name": "offer_order_35",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第35笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[35]"
+  },
+  {
+    "name": "offer_order_36",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第36笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[36]"
+  },
+  {
+    "name": "offer_order_37",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第37笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[37]"
+  },
+  {
+    "name": "offer_order_38",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第38笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[38]"
+  },
+  {
+    "name": "offer_order_39",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第39笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[39]"
+  },
+  {
+    "name": "offer_order_40",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第40笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[40]"
+  },
+  {
+    "name": "offer_order_41",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第41笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[41]"
+  },
+  {
+    "name": "offer_order_42",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第42笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[42]"
+  },
+  {
+    "name": "offer_order_43",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第43笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[43]"
+  },
+  {
+    "name": "offer_order_44",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第44笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[44]"
+  },
+  {
+    "name": "offer_order_45",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第45笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[45]"
+  },
+  {
+    "name": "offer_order_46",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第46笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[46]"
+  },
+  {
+    "name": "offer_order_47",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第47笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[47]"
+  },
+  {
+    "name": "offer_order_48",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第48笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[48]"
+  },
+  {
+    "name": "offer_order_49",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第49笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[49]"
+  },
+  {
+    "name": "offer_order_50",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "申卖一前第50笔订单数量",
+    "unit": "股/份",
+    "source_name": "OfferOrders[50]"
+  },
+  {
+    "name": "num_trades",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "成交笔数",
+    "unit": null,
+    "source_name": "NumTrades"
+  },
+  {
+    "name": "iopv",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "ETF净值估值",
+    "unit": null,
+    "source_name": "IOPV"
+  },
+  {
+    "name": "total_bid_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "委托买入总量",
+    "unit": null,
+    "source_name": "TotalBidQty"
+  },
+  {
+    "name": "total_offer_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "委托卖出总量",
+    "unit": null,
+    "source_name": "TotalOfferQty"
+  },
+  {
+    "name": "weighted_avg_bid_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均委买价格",
+    "unit": null,
+    "source_name": "WeightedAvgBidPx"
+  },
+  {
+    "name": "weighted_avg_offer_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均委卖价格",
+    "unit": null,
+    "source_name": "WeightedAvgOfferPx"
+  },
+  {
+    "name": "total_bid_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买入总笔数",
+    "unit": null,
+    "source_name": "TotalBidNumber"
+  },
+  {
+    "name": "total_offer_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖出总笔数",
+    "unit": null,
+    "source_name": "TotalOfferNumber"
+  },
+  {
+    "name": "bid_trade_max_duration",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买入成交最大等待时间",
+    "unit": null,
+    "source_name": "BidTradeMaxDuration"
+  },
+  {
+    "name": "offer_trade_max_duration",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖出成交最大等待时间",
+    "unit": null,
+    "source_name": "OfferTradeMaxDuration"
+  },
+  {
+    "name": "num_bid_orders",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买方委托价位数",
+    "unit": null,
+    "source_name": "NumBidOrders"
+  },
+  {
+    "name": "num_offer_orders",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖方委托价位数",
+    "unit": null,
+    "source_name": "NumOfferOrders"
+  },
+  {
+    "name": "withdraw_buy_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买入撤单笔数",
+    "unit": null,
+    "source_name": "WithdrawBuyNumber"
+  },
+  {
+    "name": "withdraw_buy_amount",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买入撤单数量",
+    "unit": null,
+    "source_name": "WithdrawBuyAmount"
+  },
+  {
+    "name": "withdraw_buy_money",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买入撤单金额",
+    "unit": null,
+    "source_name": "WithdrawBuyMoney"
+  },
+  {
+    "name": "withdraw_sell_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖出撤单笔数",
+    "unit": null,
+    "source_name": "WithdrawSellNumber"
+  },
+  {
+    "name": "withdraw_sell_amount",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖出撤单数量",
+    "unit": null,
+    "source_name": "WithdrawSellAmount"
+  },
+  {
+    "name": "withdraw_sell_money",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖出撤单金额",
+    "unit": null,
+    "source_name": "WithdrawSellMoney"
+  },
+  {
+    "name": "etf_buy_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF申购笔数",
+    "unit": null,
+    "source_name": "ETFBuyNumber"
+  },
+  {
+    "name": "etf_buy_amount",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF申购数量",
+    "unit": null,
+    "source_name": "ETFBuyAmount"
+  },
+  {
+    "name": "etf_buy_money",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "ETF申购金额",
+    "unit": null,
+    "source_name": "ETFBuyMoney"
+  },
+  {
+    "name": "etf_sell_number",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF赎回笔数",
+    "unit": null,
+    "source_name": "ETFSellNumber"
+  },
+  {
+    "name": "etf_sell_amount",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF赎回数量",
+    "unit": null,
+    "source_name": "ETFSellAmount"
+  },
+  {
+    "name": "etf_sell_money",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "ETF赎回金额",
+    "unit": null,
+    "source_name": "ETFSellMoney"
+  },
+  {
+    "name": "avg_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "均价，自2021-12-01启用",
+    "unit": null,
+    "source_name": "AvgPx"
+  },
+  {
+    "name": "close_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "收盘价，自2021-12-01启用",
+    "unit": null,
+    "source_name": "ClosePx"
+  },
+  {
+    "name": "msg_seq_num",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "消息序号，自2021-12-01启用",
+    "unit": null,
+    "source_name": "MsgSeqNum"
+  },
+  {
+    "name": "sending_time",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "发送时间，自2021-12-01启用",
+    "unit": null,
+    "source_name": "SendingTime"
+  },
+  {
+    "name": "war_lower_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "债券质押式回购品种加权平均价",
+    "unit": null,
+    "source_name": "WarLowerPx"
+  },
+  {
+    "name": "trading_phase_code",
+    "data_type": "string",
+    "nullable": true,
+    "description": "产品实时阶段，自2021-12-01启用",
+    "unit": null,
+    "source_name": "TradingPhaseCode"
+  },
+  {
+    "name": "num_image_status",
+    "data_type": "int32",
+    "nullable": true,
+    "description": "快照类型：1全量、2增量",
+    "unit": null,
+    "source_name": "NumImageStatus"
+  },
+  {
+    "name": "source_kind",
+    "data_type": "string",
+    "nullable": false,
+    "description": "来源类型：snapshot 或 auction",
+    "unit": null,
+    "source_name": "source_kind"
+  },
+  {
+    "name": "source_version",
+    "data_type": "string",
+    "nullable": true,
+    "description": "原始快照版本：v1/v2；Auction为空",
+    "unit": null,
+    "source_name": "source_version"
+  },
+  {
+    "name": "auction_price",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "开盘集合竞价成交价",
+    "unit": null,
+    "source_name": "Price"
+  },
+  {
+    "name": "auction_virtual_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "开盘集合竞价虚拟匹配量",
+    "unit": null,
+    "source_name": "VirtualAuctionQty"
+  },
+  {
+    "name": "auction_leave_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "开盘集合竞价虚拟未匹配量",
+    "unit": null,
+    "source_name": "LeaveQty"
+  },
+  {
+    "name": "auction_side",
+    "data_type": "string",
+    "nullable": true,
+    "description": "开盘集合竞价匹配情况：0/1/2/9",
+    "unit": null,
+    "source_name": "Side"
+  },
+  {
+    "name": "source_row_no",
+    "data_type": "int64",
+    "nullable": false,
+    "description": "转换后文件内稳定行号",
+    "unit": null,
+    "source_name": "source_row_no"
+  }
+]

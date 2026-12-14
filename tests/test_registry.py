@@ -70,6 +70,8 @@ def test_reviewer_registry_uses_dataset_ids() -> None:
         "tb_xxlpd.cn.stock.l2_trade.sz",
         "zhongtai.cn.stock.l2_order.sz",
         "zhongtai.cn.stock.l2_trade.sz",
+        "zhongtai.cn.stock.l2_depth.sh",
+        "zhongtai.cn.etf.l2_depth.sh",
     }
 
 def test_scanner_registry_lists_wind_and_zhongtai(tmp_path: Path) -> None:
@@ -81,13 +83,16 @@ def test_scanner_registry_lists_wind_and_zhongtai(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     scanners = {item["key"]: item for item in response.json()}
-    assert set(scanners) == {"l2_sz_baidu", "zhongtai_l2_sz"}
+    assert set(scanners) == {"l2_sz_baidu", "zhongtai_l2_sz", "zhongtai_l2_sh"}
     assert {
         item["key"] for item in scanners["zhongtai_l2_sz"]["operations"]
     } == {"import_order", "import_trade"}
     assert {
         item["dataset_id"] for item in scanners["zhongtai_l2_sz"]["operations"]
     } == {"zhongtai.cn.stock.l2_order.sz", "zhongtai.cn.stock.l2_trade.sz"}
+    assert {
+        item["dataset_id"] for item in scanners["zhongtai_l2_sh"]["operations"]
+    } == {"zhongtai.cn.stock.l2_depth.sh", "zhongtai.cn.etf.l2_depth.sh"}
 
 
 def test_legacy_tushare_collector_key_is_migrated(tmp_path: Path) -> None:

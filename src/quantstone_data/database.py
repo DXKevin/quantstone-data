@@ -374,6 +374,8 @@ def upgrade_sqlite_schema(engine: Engine) -> None:
             "tb_xxlpd.cn.stock.l2_trade.sz",
             "zhongtai.cn.stock.l2_order.sz",
             "zhongtai.cn.stock.l2_trade.sz",
+            "zhongtai.cn.stock.l2_depth.sh",
+            "zhongtai.cn.etf.l2_depth.sh",
         )
         compact_date_pattern = "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]"
         iso_date_sql = (

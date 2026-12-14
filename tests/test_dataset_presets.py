@@ -43,6 +43,8 @@ def test_presets_are_valid_contracts_that_create_drafts(tmp_path: Path) -> None:
             "tb_xxlpd.cn.stock.l2_trade.sz",
             "zhongtai.cn.stock.l2_order.sz",
             "zhongtai.cn.stock.l2_trade.sz",
+            "zhongtai.cn.stock.l2_depth.sh",
+            "zhongtai.cn.etf.l2_depth.sh",
         ]
 
         for preset in presets:

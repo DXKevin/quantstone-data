@@ -137,3 +137,11 @@ ZHONGTAI_TRADE_REVIEWER = ReviewerDefinition(
     dataset_id="zhongtai.cn.stock.l2_trade.sz",
     function=lambda context: _review(context, "zhongtai.cn.stock.l2_trade.sz"),
 )
+ZHONGTAI_SH_STOCK_DEPTH_REVIEWER = ReviewerDefinition(
+    dataset_id="zhongtai.cn.stock.l2_depth.sh",
+    function=lambda context: _review(context, "zhongtai.cn.stock.l2_depth.sh"),
+)
+ZHONGTAI_SH_ETF_DEPTH_REVIEWER = ReviewerDefinition(
+    dataset_id="zhongtai.cn.etf.l2_depth.sh",
+    function=lambda context: _review(context, "zhongtai.cn.etf.l2_depth.sh"),
+)

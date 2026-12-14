@@ -97,8 +97,9 @@ def _etf_pcf_presets() -> tuple[DatasetPreset, ...]:
                     instrument="etf",
                     dataset_name=api_name,
                     display_name=name,
-                    description=(f"TuShare {api_name}，按交易日保存全部返回记录；"
-                                 "数值缺失标记转为空值。"),
+                    description=(
+                        f"TuShare {api_name}，按交易日保存全部返回记录；数值缺失标记转为空值。"
+                    ),
                     update_frequency="daily",
                     time_granularity="day",
                     collection_bindings=[
@@ -228,6 +229,136 @@ def _zhongtai_trade_fields() -> list[dict[str, str | bool | None]]:
     ]
 
 
+def _zhongtai_snapshot_fields() -> list[dict[str, str | bool | None]]:
+    """中泰上海快照转换后的兼容字段。
+
+    Snapshot v1/v2 的原始顺序按上交所历史数据接口说明书保留；早期
+    Auction.csv 的字段放在末尾，便于把 2018-12-24 前的开盘集合竞价纳入同一张表。
+    """
+    fields: list[dict[str, str | bool | None]] = [
+        field("symbol", "string", "上交所证券代码", nullable=False, source_name="SecurityID"),
+        field(
+            "trade_date",
+            "date",
+            "交易日，由原始日期目录确定",
+            nullable=False,
+            source_name="目录日期",
+        ),
+        field(
+            "snapshot_time",
+            "int64",
+            "业务时间，YYYYMMDDHHMMSS",
+            nullable=False,
+            source_name="DateTime",
+        ),
+        field("pre_close_px", "float64", "昨收价", source_name="PreClosePx"),
+        field("open_px", "float64", "开盘价", source_name="OpenPx"),
+        field("high_px", "float64", "最高价", source_name="HighPx"),
+        field("low_px", "float64", "最低价", source_name="LowPx"),
+        field("last_px", "float64", "最新价", source_name="LastPx"),
+        field(
+            "total_volume_trade", "int64", "成交总量", unit="股/份", source_name="TotalVolumeTrade"
+        ),
+        field(
+            "total_value_trade", "float64", "成交总金额", unit="元", source_name="TotalValueTrade"
+        ),
+        field("instrument_status", "string", "交易状态", source_name="InstrumentStatus"),
+    ]
+    for side, label in (("bid", "买"), ("offer", "卖")):
+        fields.extend(
+            field(
+                f"{side}_price_{level}",
+                "float64",
+                f"申{label}{level}价",
+                source_name=f"{side.title()}Price[{level}]",
+            )
+            for level in range(1, 11)
+        )
+        fields.extend(
+            field(
+                f"{side}_order_qty_{level}",
+                "int64",
+                f"申{label}{level}量",
+                unit="股/份",
+                source_name=f"{side.title()}OrderQty[{level}]",
+            )
+            for level in range(1, 11)
+        )
+        fields.extend(
+            field(
+                f"{side}_num_orders_{level}",
+                "int64",
+                f"申{label}{level}实际总委托笔数",
+                source_name=f"{side.title()}NumOrders[{level}]",
+            )
+            for level in range(1, 11)
+        )
+        fields.extend(
+            field(
+                f"{side}_order_{level}",
+                "int64",
+                f"申{label}一前第{level}笔订单数量",
+                unit="股/份",
+                source_name=f"{side.title()}Orders[{level}]",
+            )
+            for level in range(1, 51)
+        )
+    scalar_specs = [
+        ("num_trades", "int64", "成交笔数", "NumTrades"),
+        ("iopv", "float64", "ETF净值估值", "IOPV"),
+        ("total_bid_qty", "int64", "委托买入总量", "TotalBidQty"),
+        ("total_offer_qty", "int64", "委托卖出总量", "TotalOfferQty"),
+        ("weighted_avg_bid_px", "float64", "加权平均委买价格", "WeightedAvgBidPx"),
+        ("weighted_avg_offer_px", "float64", "加权平均委卖价格", "WeightedAvgOfferPx"),
+        ("total_bid_number", "int64", "买入总笔数", "TotalBidNumber"),
+        ("total_offer_number", "int64", "卖出总笔数", "TotalOfferNumber"),
+        ("bid_trade_max_duration", "int64", "买入成交最大等待时间", "BidTradeMaxDuration"),
+        ("offer_trade_max_duration", "int64", "卖出成交最大等待时间", "OfferTradeMaxDuration"),
+        ("num_bid_orders", "int64", "买方委托价位数", "NumBidOrders"),
+        ("num_offer_orders", "int64", "卖方委托价位数", "NumOfferOrders"),
+        ("withdraw_buy_number", "int64", "买入撤单笔数", "WithdrawBuyNumber"),
+        ("withdraw_buy_amount", "int64", "买入撤单数量", "WithdrawBuyAmount"),
+        ("withdraw_buy_money", "float64", "买入撤单金额", "WithdrawBuyMoney"),
+        ("withdraw_sell_number", "int64", "卖出撤单笔数", "WithdrawSellNumber"),
+        ("withdraw_sell_amount", "int64", "卖出撤单数量", "WithdrawSellAmount"),
+        ("withdraw_sell_money", "float64", "卖出撤单金额", "WithdrawSellMoney"),
+        ("etf_buy_number", "int64", "ETF申购笔数", "ETFBuyNumber"),
+        ("etf_buy_amount", "int64", "ETF申购数量", "ETFBuyAmount"),
+        ("etf_buy_money", "float64", "ETF申购金额", "ETFBuyMoney"),
+        ("etf_sell_number", "int64", "ETF赎回笔数", "ETFSellNumber"),
+        ("etf_sell_amount", "int64", "ETF赎回数量", "ETFSellAmount"),
+        ("etf_sell_money", "float64", "ETF赎回金额", "ETFSellMoney"),
+        ("avg_px", "float64", "均价，自2021-12-01启用", "AvgPx"),
+        ("close_px", "float64", "收盘价，自2021-12-01启用", "ClosePx"),
+        ("msg_seq_num", "int64", "消息序号，自2021-12-01启用", "MsgSeqNum"),
+        ("sending_time", "int64", "发送时间，自2021-12-01启用", "SendingTime"),
+        ("war_lower_px", "float64", "债券质押式回购品种加权平均价", "WarLowerPx"),
+        ("trading_phase_code", "string", "产品实时阶段，自2021-12-01启用", "TradingPhaseCode"),
+        ("num_image_status", "int32", "快照类型：1全量、2增量", "NumImageStatus"),
+    ]
+    fields.extend(
+        field(name, data_type, description, source_name=source)
+        for name, data_type, description, source in scalar_specs
+    )
+    fields.extend(
+        [
+            field("source_kind", "string", "来源类型：snapshot 或 auction", nullable=False),
+            field("source_version", "string", "原始快照版本：v1/v2；Auction为空"),
+            field("auction_price", "float64", "开盘集合竞价成交价", source_name="Price"),
+            field(
+                "auction_virtual_qty",
+                "int64",
+                "开盘集合竞价虚拟匹配量",
+                source_name="VirtualAuctionQty",
+            ),
+            field("auction_leave_qty", "int64", "开盘集合竞价虚拟未匹配量", source_name="LeaveQty"),
+            field("auction_side", "string", "开盘集合竞价匹配情况：0/1/2/9", source_name="Side"),
+            field("source_row_no", "int64", "转换后文件内稳定行号", nullable=False),
+        ]
+    )
+    return fields
+
+
 DATASET_PRESETS = (
     DatasetPreset(
         key="tb_lqsj_ths_sector_categories",
@@ -297,8 +428,7 @@ DATASET_PRESETS = (
             market=None,
             display_name="THS 板块成分股",
             description=(
-                "tb_lqsj_ths 提供的 THS 板块每日历史成分股；每行一只股票，"
-                "按交易日和板块展开。"
+                "tb_lqsj_ths 提供的 THS 板块每日历史成分股；每行一只股票，按交易日和板块展开。"
             ),
             update_frequency="daily",
             time_granularity="day",
@@ -1649,6 +1779,68 @@ DATASET_PRESETS = (
             primary_key=["trade_date", "symbol", "trade_no"],
             time_field="event_time",
             fields=_zhongtai_trade_fields(),
+        ),
+    ),
+    DatasetPreset(
+        key="zhongtai_l2_depth_sh_stock",
+        category="中泰 · A股 L2 盘口（沪市历史）",
+        contract=DatasetCreate(
+            id="zhongtai.cn.stock.l2_depth.sh",
+            provider="zhongtai",
+            region="cn",
+            instrument="stock",
+            dataset_name="l2_depth",
+            market="sh",
+            display_name="中泰证券 A股 L2 深度盘口（沪市历史）",
+            description=(
+                "中泰证券上海历史盘口快照转换数据；仅股票，含开盘/收盘集合竞价阶段。"
+                "该数据集只做历史导入，不配置中泰在线采集器，后续更新由 Wind L2 独立数据集负责。"
+            ),
+            update_frequency="manual",
+            time_granularity="tick",
+            is_historical=True,
+            collection_bindings=[],
+            storage_policy={
+                "logical_partition_field": "trade_date",
+                "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                "layout": "daily",
+                "write_strategy": "replace_partition",
+                "compaction": None,
+            },
+            primary_key=["trade_date", "symbol", "snapshot_time", "source_row_no"],
+            time_field="snapshot_time",
+            fields=_zhongtai_snapshot_fields(),
+        ),
+    ),
+    DatasetPreset(
+        key="zhongtai_l2_depth_sh_etf",
+        category="中泰 · ETF L2 盘口（沪市历史）",
+        contract=DatasetCreate(
+            id="zhongtai.cn.etf.l2_depth.sh",
+            provider="zhongtai",
+            region="cn",
+            instrument="etf",
+            dataset_name="l2_depth",
+            market="sh",
+            display_name="中泰证券 ETF L2 深度盘口（沪市历史）",
+            description=(
+                "中泰证券上海历史盘口快照转换数据；仅ETF，含开盘/收盘集合竞价阶段。"
+                "该数据集只做历史导入，不配置中泰在线采集器，后续更新由 Wind L2 独立数据集负责。"
+            ),
+            update_frequency="manual",
+            time_granularity="tick",
+            is_historical=True,
+            collection_bindings=[],
+            storage_policy={
+                "logical_partition_field": "trade_date",
+                "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                "layout": "daily",
+                "write_strategy": "replace_partition",
+                "compaction": None,
+            },
+            primary_key=["trade_date", "symbol", "snapshot_time", "source_row_no"],
+            time_field="snapshot_time",
+            fields=_zhongtai_snapshot_fields(),
         ),
     ),
 )
