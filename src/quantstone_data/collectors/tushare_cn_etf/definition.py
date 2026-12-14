@@ -1,3 +1,5 @@
+from functools import partial
+
 from ...collector_types import (
     CollectorDefinition,
     CollectorOperation,
@@ -6,6 +8,7 @@ from ...collector_types import (
     RetryPolicy,
 )
 from ..tushare_cn_stock.stock_basic import load_token
+from . import pcf
 from .etf_basic import collect_incremental, collect_initial
 from .etf_limit import collect_incremental as collect_etf_limit_incremental
 from .etf_limit import collect_initial as collect_etf_limit_initial
@@ -152,10 +155,29 @@ OPERATIONS = (
     ),
 )
 
+PCF_NAMES = {
+    "etf_sh_cons": "ETF每日篮子组合（沪市PCF）",
+    "etf_sz_cons": "ETF每日篮子组合（深市PCF）",
+    "etf_bs_sh_detail": "ETF申赎清单明细（沪市）",
+    "etf_bs_sz_detail": "ETF申赎清单明细（深市）",
+}
+OPERATIONS += tuple(
+    CollectorOperation(
+        key=f"{api_name}_{purpose}", name=f"{name}{label}",
+        description="按交易日分页采集全市场数据，审核通过后发布日分区。",
+        purpose=purpose,
+        parameters=INCREMENTAL_PARAMETERS if purpose == "incremental" else DATE_RANGE_PARAMETERS,
+        datasets=(f"tushare.cn.etf.{api_name}",), function=partial(pcf.collect, api_name),
+        retry=RetryPolicy(attempts=1),  # 分页请求内部限流、重试，不重跑整日成功分页。
+    )
+    for api_name, name in PCF_NAMES.items()
+    for purpose, label in (("initial", "首次采集"), ("incremental", "增量更新"), ("repair", "修复"))
+)
+
 COLLECTOR = CollectorDefinition(
     key="tushare_cn_etf",
     name="TuShare ETF 采集器",
-    description="通过 TuShare Pro API 采集国内 ETF 基础信息。",
+    description="通过 TuShare Pro API 采集 ETF 基础信息、行情、复权因子及沪深 PCF。",
     operations={operation.key: operation for operation in OPERATIONS},
     credential_loader=load_token,
 )

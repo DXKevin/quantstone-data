@@ -11,6 +11,7 @@ from .reviewers.tushare.cn.etf.etf_basic import REVIEWER as TUSHARE_ETF_BASIC
 from .reviewers.tushare.cn.etf.etf_limit import REVIEWER as TUSHARE_ETF_ETF_LIMIT
 from .reviewers.tushare.cn.etf.fund_adj import REVIEWER as TUSHARE_ETF_FUND_ADJ
 from .reviewers.tushare.cn.etf.fund_daily import REVIEWER as TUSHARE_ETF_FUND_DAILY
+from .reviewers.tushare.cn.etf.pcf import REVIEWERS as TUSHARE_ETF_PCF
 from .reviewers.tushare.cn.index.index_basic import REVIEWER as TUSHARE_INDEX_BASIC
 from .reviewers.tushare.cn.index.index_daily import REVIEWER as TUSHARE_INDEX_DAILY
 from .reviewers.tushare.cn.stock.adj_factor import REVIEWER as TUSHARE_ADJ_FACTOR
@@ -47,6 +48,7 @@ REVIEWERS = _build_registry(
         TB_LQSJ_THS_CONSTITUENTS,
         TB_LQSJ_THS_DAILY,
         TB_LQSJ_THS_MINUTE_1M,
+        *TUSHARE_ETF_PCF,
         TUSHARE_ETF_BASIC,
         TUSHARE_ETF_ETF_LIMIT,
         TUSHARE_ETF_FUND_ADJ,

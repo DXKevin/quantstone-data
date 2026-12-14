@@ -31,6 +31,101 @@ def field(
     }
 
 
+def _etf_pcf_presets() -> tuple[DatasetPreset, ...]:
+    names = {
+        "etf_sh_cons": "ETF每日篮子组合（沪市PCF）",
+        "etf_sz_cons": "ETF每日篮子组合（深市PCF）",
+        "etf_bs_sh_detail": "ETF申赎清单明细（沪市）",
+        "etf_bs_sz_detail": "ETF申赎清单明细（深市）",
+    }
+    presets = []
+    for api_name, name in names.items():
+        basket = api_name.endswith("_cons")
+        fields = [
+            field("trade_date", "date", "供应商交易日期；与披露日期分别保留", nullable=False),
+            field("ts_code", "string", "ETF代码，保留市场后缀", nullable=False),
+        ]
+        if basket:
+            fields += [
+                field("con_code", "string", "成分证券或申赎现金代码", nullable=False),
+                field("con_name", "string", "成分名称"),
+                field("qty", "int64", "成分数量；允许为零", unit="股"),
+                field("sub_flag", "string", "现金替代标志，原样保留"),
+                field("cpr", "float64", "申购现金替代溢价比率（沪）/保证金率（深）", unit="%"),
+                field("rdr", "float64", "赎回现金替代折价比率（沪）/保证金率（深）", unit="%"),
+            ]
+            if api_name == "etf_sh_cons":
+                fields += [field("sca", "float64", "替代金额", unit="元")]
+            else:
+                fields += [
+                    field("sub_cc", "float64", "申购替代金额", unit="元"),
+                    field("red_cc", "float64", "赎回替代金额", unit="元"),
+                ]
+            fields += [field("exchange", "string", "成分交易所代码，含 HK/SH/SZ/OTH/BJ/IB/SGEX")]
+            primary_key = ["trade_date", "ts_code", "con_code"]
+        else:
+            fields = [
+                field("ann_date", "date", "披露日期，不等同于交易日期", nullable=False)
+            ] + fields
+            fields += [
+                field("etf_name", "string", "基金名称"),
+                field("comp_name", "string", "基金管理公司名称"),
+                field(
+                    "pre_cash_component", "string", "现金差额，保留官方文本；允许负值", unit="元"
+                ),
+                field("navpercu", "string", "最小申赎单位净值，保留官方文本", unit="元"),
+                field("nav", "float64", "基金份额净值", unit="元"),
+                field("estimated_cash_component", "float64", "预估现金差额；允许负值", unit="元"),
+                field("max_cash_ratio", "float64", "现金替代比例上限", unit="%"),
+                field("creation_limit", "string", "申购上限，保留不限额等原始文本"),
+                field("redemption_limit", "string", "赎回上限，保留不限额等原始文本"),
+                field("publish_iopv", "string", "是否需要公布IOPV"),
+                field("creation_redemption_unit", "int64", "最小申购赎回单位", unit="份"),
+                field("creation_redemption", "string", "申购赎回允许情况"),
+            ]
+            if api_name == "etf_bs_sh_detail":
+                fields += [field("etf_class", "string", "ETF分类代码，保留前导零")]
+            primary_key = ["trade_date", "ts_code", "ann_date"]
+        presets.append(
+            DatasetPreset(
+                key=f"tushare_{api_name}",
+                category="TuShare · ETF",
+                contract=DatasetCreate(
+                    id=f"tushare.cn.etf.{api_name}",
+                    provider="tushare",
+                    region="cn",
+                    instrument="etf",
+                    dataset_name=api_name,
+                    display_name=name,
+                    description=(f"TuShare {api_name}，按交易日保存全部返回记录；"
+                                 "数值缺失标记转为空值。"),
+                    update_frequency="daily",
+                    time_granularity="day",
+                    collection_bindings=[
+                        {
+                            "purpose": purpose,
+                            "collector_key": "tushare_cn_etf",
+                            "operation": f"{api_name}_{purpose}",
+                            "parameters": {},
+                        }
+                        for purpose in ("initial", "incremental", "repair")
+                    ],
+                    storage_policy={
+                        "logical_partition_field": "trade_date",
+                        "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                        "layout": "daily",
+                        "write_strategy": "replace_partition",
+                        "compaction": None,
+                    },
+                    primary_key=primary_key,
+                    time_field="trade_date",
+                    fields=fields,
+                ),
+            )
+        )
+    return tuple(presets)
+
+
 def _zhongtai_order_fields() -> list[dict[str, str | bool | None]]:
     return [
         field("symbol", "string", "证券代码", nullable=False, source_name="SecurityID"),
@@ -633,6 +728,7 @@ DATASET_PRESETS = (
             ],
         ),
     ),
+    *_etf_pcf_presets(),
     DatasetPreset(
         key="tushare_etf_basic",
         category="TuShare · ETF",
