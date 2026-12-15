@@ -26,7 +26,10 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     source = tmp_path / "20240102"
     source.mkdir()
     rows = []
-    for code in ("600000", "510300", "519888", "501001", "113001"):
+    for code in (
+        "600001", "510500", "600000", "510300", "600001", "510300",
+        "519888", "501001", "113001",
+    ):
         row = ["0"] * width
         row[0:3] = [code, "20240102093000", "1.234"]
         row[9] = "TRADE"
@@ -53,11 +56,18 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     for kind in ("stock", "etf"):
         name = f"20240102/l2_depth_{kind}.parquet"
         table = pq.read_table(tmp_path / "rust" / name)
-        assert table.num_rows == 2
-        assert table["bid_trade_max_duration"].to_pylist() == [None, "18446744073709551615"]
-        assert table.equals(
-            pq.read_table(tmp_path / "python" / name)
-        )
+        assert table.num_rows == 4
+        original = pq.read_table(tmp_path / "python" / name)
+        keys = [(key, "ascending") for key in ("symbol", "snapshot_time", "source_row_no")]
+        assert table.equals(original.sort_by(keys))
+        assert table.sort_by([("source_row_no", "ascending")]).equals(original)
+        assert table["bid_trade_max_duration"].null_count == 1
+        assert set(table["bid_trade_max_duration"].drop_null().to_pylist()) == {
+            "18446744073709551615"
+        }
+    assert sorted(path.name for path in (tmp_path / "rust" / "20240102").iterdir()) == [
+        "l2_depth_etf.parquet", "l2_depth_stock.parquet",
+    ]
     rerun = subprocess.run([str(BIN), str(source), str(tmp_path / "rust")], capture_output=True)
     assert rerun.returncode != 0
     with (source / "Snapshot.7z.001").open("wb") as f:

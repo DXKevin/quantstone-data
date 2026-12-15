@@ -1,3 +1,5 @@
+mod external_sort;
+
 use anyhow::{bail, ensure, Context, Result};
 use arrow_array::{builder::*, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
@@ -269,6 +271,10 @@ fn convert(source: &Path, root: &Path) -> Result<()> {
             counts.push(output.close()?);
         }
         ensure!(counts.iter().all(|n| *n > 0), "股票或 ETF 输出为空");
+        for kind in ["stock", "etf"] {
+            let path = temporary.join(format!("l2_depth_{kind}.parquet"));
+            external_sort::sort_file(&path, &temporary.join(format!("sort_{kind}")))?;
+        }
         fs::rename(&temporary, &target)?;
         eprintln!(
             "完成 {date}: stock={} etf={} elapsed={:.2}s",

@@ -822,6 +822,7 @@ dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-schema",
+ "arrow-select",
  "chrono",
  "csv",
  "parquet",
