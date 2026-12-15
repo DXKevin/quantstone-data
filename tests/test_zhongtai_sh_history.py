@@ -96,7 +96,7 @@ def test_review_rejection_cancellation_and_delayed_execute(tmp_path):
         batch.wait_job({"id": "job", "status": "cancelled"}, execute=True)
 
 
-@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("workers", [1, 2, 4])
 def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch, workers):
     batch = make_batch(tmp_path, workers=workers)
     days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150202")]
@@ -154,11 +154,15 @@ def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch, 
     assert len(catalog["etf"]) == 2
 
 
+@pytest.mark.parametrize("workers", [2, 4])
 @pytest.mark.parametrize("stop_reason", ["STOP", "disk"])
-def test_parallel_drains_started_days_without_starting_more(tmp_path, monkeypatch, stop_reason):
-    batch = make_batch(tmp_path, workers=2)
-    days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150108")]
-    barrier = Barrier(2, timeout=5)
+def test_parallel_drains_started_days_without_starting_more(
+    tmp_path, monkeypatch, stop_reason, workers,
+):
+    batch = make_batch(tmp_path, workers=workers)
+    names = ("20150106", "20150107", "20150108", "20150109", "20150112")
+    days = [raw_day(batch, d) for d in names[:workers + 1]]
+    barrier = Barrier(workers, timeout=5)
     signalled = Event()
     fatal_seen = Event()
     started, finished = [], []
@@ -191,17 +195,19 @@ def test_parallel_drains_started_days_without_starting_more(tmp_path, monkeypatc
     expected = InterruptedError if stop_reason == "STOP" else RuntimeError
     with pytest.raises(expected):
         batch.prepare_month(days, {"stock": set(), "etf": set()})
-    assert set(started) == {"20150106", "20150107"}
+    assert set(started) == {p.name for p in days[:workers]}
     assert "20150107" in finished  # 另一日正常收尾，不能强杀或提前返回。
     assert batch.state["active_dates"] == []
     if stop_reason == "disk":
         assert "20150106" in batch.state["failures"]
 
 
-def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, monkeypatch):
-    batch = make_batch(tmp_path, workers=2)
-    days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150108")]
-    barrier = Barrier(2, timeout=5)
+@pytest.mark.parametrize("workers", [2, 4])
+def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, monkeypatch, workers):
+    batch = make_batch(tmp_path, workers=workers)
+    names = ("20150106", "20150107", "20150108", "20150109", "20150112")
+    days = [raw_day(batch, d) for d in names[:workers + 1]]
+    barrier = Barrier(workers, timeout=5)
     lock = Lock()
     active = peak = 0
     finished, imports = [], []
@@ -212,7 +218,7 @@ def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, mon
             active += 1
             peak = max(peak, active)
         try:
-            if source in days[:2]:
+            if source in days[:workers]:
                 barrier.wait()
             batch.save("converting", current_date=source.name)
             if source == days[0]:
@@ -232,7 +238,7 @@ def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, mon
     monkeypatch.setattr(batch, "recover_jobs", lambda month, kind: None)
     monkeypatch.setattr(batch, "import_month", import_month)
     batch.run(days)
-    assert peak == 2
+    assert peak == workers
     assert batch.state["failures"] == {"20150106": "损坏包"}
     assert imports == [("201501", "stock"), ("201501", "etf")]
     assert batch.state["status"] == "finished_with_gaps"

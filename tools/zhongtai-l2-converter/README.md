@@ -81,7 +81,7 @@ PYTHONPATH=src .venv/bin/python -u -m quantstone_data.converters.zhongtai_sh_his
 - 工作目录下按月保存 `converted/`、`stock/`、`etf/`；同盘重命名拆分导入根目录，导入成功移动
   至正式目录并清理空日期目录，不复制数据。额外产生的已覆盖单侧输出保存在 `retained/`。
 - 默认剩余空间少于200GiB时停止启动新日期。`--workers 1`（默认）串行，`--workers 2`
-  同时转换最多两个日期，每天仍使用独立Rust子进程及临时目录；不一次排队整月。
+  同时转换最多两个日期，`--workers 4`最多四个日期，每天仍使用独立Rust子进程及临时目录；不一次排队整月。
   文件锁阻止另一个批处理进程重复处理同一工作目录。续跑允许调整workers。
 - 日期转换可并行，月底必须等全部在途日期结束后，股票/ETF依次扫描、审核和发布。
   不并发修改Catalog，不启动额外Web worker；内存与临时空间需求随并行日期数增加。
