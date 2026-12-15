@@ -7,7 +7,9 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import UTC, date, datetime
 from itertools import groupby
 from pathlib import Path
@@ -70,6 +72,7 @@ class API:
 class Batch:
     def __init__(self, args, api=None):
         self.args = args
+        self.state_lock = threading.RLock()
         self.root = args.work_root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.api = api or API(args.api_url)
@@ -85,6 +88,10 @@ class Batch:
         self.state["config"] = config
 
     def save(self, event: str, **details):
+        with self.state_lock:
+            self._save(event, **details)
+
+    def _save(self, event: str, **details):
         now = datetime.now(UTC).isoformat()
         self.state.update(status=event, updated_at=now, **details)
         atomic_json(self.state_path, self.state)
@@ -239,26 +246,67 @@ class Batch:
 
     def run(self, days: list[Path]):
         self.save("running", total_dates=len(days), first=iso(days[0].name),
-                  last=iso(days[-1].name))
+                  last=iso(days[-1].name), workers=self.args.workers, active_dates=[])
         for month, group in groupby(days, key=lambda p: p.name[:6]):
             self.check_stop()
             for kind in KINDS:
                 self.recover_jobs(month, kind)
             published = {k: self.published(k) for k in KINDS}
-            for source in group:
-                self.check_stop()
-                try:
-                    self.prepare_day(source, published)
-                    self.state["failures"].pop(source.name, None)
-                except ValueError as error:
-                    self.state["failures"][source.name] = str(error)
-                    self.save("conversion_failed", current_date=iso(source.name), error=str(error))
-                self.save("day_checked", current_date=iso(source.name))
+            self.prepare_month(list(group), published)
             for kind in KINDS:
                 self.import_month(month, kind)
         published = {k: self.published(k) for k in KINDS}
         missing = {k: [iso(p.name) for p in days if iso(p.name) not in published[k]] for k in KINDS}
         self.save("finished_with_gaps" if any(missing.values()) else "completed", missing=missing)
+
+    def prepare_month(self, days: list[Path], published: dict[str, set[str]]):
+        # 只投递有空闲槽位的日期；STOP/全局错误后等待已启动日期完成，不强杀Rust。
+        sources = iter(days)
+        pending = {}
+        fatal = None
+        stopping = False
+        previous_view = None
+        with ThreadPoolExecutor(max_workers=self.args.workers) as pool:
+            while True:
+                if (self.root / "STOP").exists():
+                    stopping = True
+                if not stopping and fatal is None:
+                    while len(pending) < self.args.workers:
+                        if (self.root / "STOP").exists():
+                            stopping = True
+                            break
+                        source = next(sources, None)
+                        if source is None:
+                            break
+                        pending[pool.submit(self.prepare_day, source, published)] = source
+                view = ("draining" if stopping or fatal else "converting",
+                        sorted(iso(p.name) for p in pending.values()))
+                if view != previous_view:
+                    self.save(view[0], active_dates=view[1])
+                    previous_view = view
+                if not pending:
+                    break
+                done, _ = wait(pending, timeout=1, return_when=FIRST_COMPLETED)
+                for future in done:
+                    source = pending.pop(future)
+                    with self.state_lock:
+                        try:
+                            future.result()
+                            self.state["failures"].pop(source.name, None)
+                        except ValueError as error:
+                            self.state["failures"][source.name] = str(error)
+                            self.save("conversion_failed", current_date=iso(source.name),
+                                      error=str(error))
+                        except Exception as error:
+                            fatal = fatal or error
+                            self.state["failures"][source.name] = str(error)
+                            self.save("conversion_stopped", current_date=iso(source.name),
+                                      error=str(error))
+                        self.save("day_checked", current_date=iso(source.name))
+        if fatal is not None:
+            raise fatal
+        if stopping:
+            raise InterruptedError("发现 STOP，所有已启动日期完成后暂停")
 
 
 def main():
@@ -272,6 +320,8 @@ def main():
     parser.add_argument("--end", default="2099-12-31")
     parser.add_argument("--min-free-gib", type=int, default=200)
     parser.add_argument("--poll-seconds", type=float, default=5)
+    parser.add_argument("--workers", type=int, choices=(1, 2), default=1,
+                        help="同时转换的日期数；默认1，双日并行需先确认磁盘/内存余量")
     parser.add_argument("--run", action="store_true", help="实际转换并审核入库；默认只列日期")
     args = parser.parse_args()
     args.source = args.source.resolve()

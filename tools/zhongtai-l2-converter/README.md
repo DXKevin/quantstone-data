@@ -73,19 +73,25 @@ PYTHONPATH=src .venv/bin/python -u -m quantstone_data.converters.zhongtai_sh_his
   --data-root /home/hhd_data/quantstone-data \
   --work-root /home/hhd_data/quantstone-data/imports/zhongtai_sh_depth_history \
   --converter /home/quantadmin/project/quantstone-data/tools/zhongtai-l2-converter/target/release/zhongtai-l2-converter \
-  --run
+  --workers 2 --run
 ```
 
 - 可用 `--start YYYY-MM-DD --end YYYY-MM-DD` 限定范围；重跑同一工作目录时复用完整转换结果。
 - 已发布日期由 HTTP Catalog 查询判定，并检查正式文件存在/大小；不重写样本，也不直接写数据库。
 - 工作目录下按月保存 `converted/`、`stock/`、`etf/`；同盘重命名拆分导入根目录，导入成功移动
   至正式目录并清理空日期目录，不复制数据。额外产生的已覆盖单侧输出保存在 `retained/`。
-- 默认剩余空间少于200GiB时停止转换；全程仅运行一个Rust转换子进程，文件锁阻止同批次并发。
+- 默认剩余空间少于200GiB时停止启动新日期。`--workers 1`（默认）串行，`--workers 2`
+  同时转换最多两个日期，每天仍使用独立Rust子进程及临时目录；不一次排队整月。
+  文件锁阻止另一个批处理进程重复处理同一工作目录。续跑允许调整workers。
+- 日期转换可并行，月底必须等全部在途日期结束后，股票/ETF依次扫描、审核和发布。
+  不并发修改Catalog，不启动额外Web worker；内存与临时空间需求随并行日期数增加。
 - 转换数据错误按日记录并继续；审核异常不会自动批准该月清单，保留输出并继续其他月份。
   API异常、空间不足、进程信号异常停止整个批次。最终只有所有原始日期都在两份Catalog中才记为completed。
 - `state.json` 保存状态、任务ID、失败日期、最终缺口；`events.jsonl` 为批次事件，
-  `logs/YYYYMMDD.log` 为Rust日志。管理界面只显示按月的目录导入任务，转换本身不是采集器任务。
-- 创建工作目录下的 `STOP` 文件可以在下一个转换日/导入提交边界暂停；正在进行的转换或导入先结束。
+  `logs/YYYYMMDD.log` 为Rust日志。`active_dates`列出已投递尚未收尾的日期，`current_date`
+  是最近事件的日期，不再代表唯一在跑日期。管理界面只显示按月的目录导入任务，转换本身不是采集器任务。
+- 创建工作目录下的 `STOP` 文件停止投递新日期；正在进行的日期全部完成后暂停，已经提交的导入先结束。
+  磁盘空间不足、信号退出等全局错误同样先等待其他在途日期收尾，不强杀它们。
   移除STOP后使用同一命令续跑。取消目录导入任务同样会停止批次，需人工处理取消记录后再继续。
 - `.partial` 残留不会自动覆盖或删除；断电时需检查再处理。入库跨文件/数据库崩溃窗口仍遵循
   现有发布器限制，API失败后应检查任务和staging；本工具不假装提供断电后的全自动修复。

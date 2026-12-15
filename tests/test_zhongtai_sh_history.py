@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +12,7 @@ def make_batch(tmp_path, **overrides):
     args = SimpleNamespace(
         source=tmp_path / "raw", data_root=tmp_path / "data",
         work_root=tmp_path / "data/imports/history", api_url="http://test/api/v1",
-        converter=tmp_path / "convert", min_free_gib=1, poll_seconds=0.001,
+        converter=tmp_path / "convert", min_free_gib=1, poll_seconds=0.001, workers=1,
     )
     for key, value in overrides.items():
         setattr(args, key, value)
@@ -94,8 +96,9 @@ def test_review_rejection_cancellation_and_delayed_execute(tmp_path):
         batch.wait_job({"id": "job", "status": "cancelled"}, execute=True)
 
 
-def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch):
-    batch = make_batch(tmp_path)
+@pytest.mark.parametrize("workers", [1, 2])
+def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch, workers):
+    batch = make_batch(tmp_path, workers=workers)
     days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150202")]
     catalog = {"stock": [], "etf": []}
     jobs = {}
@@ -149,3 +152,91 @@ def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch):
     batch.run(days)  # 重新执行只重试失败日期，已发布文件和任务不重复。
     assert len(executed) == 4
     assert len(catalog["etf"]) == 2
+
+
+@pytest.mark.parametrize("stop_reason", ["STOP", "disk"])
+def test_parallel_drains_started_days_without_starting_more(tmp_path, monkeypatch, stop_reason):
+    batch = make_batch(tmp_path, workers=2)
+    days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150108")]
+    barrier = Barrier(2, timeout=5)
+    signalled = Event()
+    fatal_seen = Event()
+    started, finished = [], []
+    save = batch.save
+
+    def observe_save(event, **details):
+        save(event, **details)
+        if event == "conversion_stopped":
+            fatal_seen.set()
+
+    monkeypatch.setattr(batch, "save", observe_save)
+
+    def prepare(source, published):
+        started.append(source.name)
+        barrier.wait()
+        if source == days[0]:
+            if stop_reason == "STOP":
+                (batch.root / "STOP").touch()
+            signalled.set()
+            if stop_reason == "disk":
+                raise RuntimeError("剩余空间不足")
+        else:
+            assert signalled.wait(5)
+            if stop_reason == "disk":
+                assert fatal_seen.wait(5)
+        batch.save("converted", current_date=source.name)
+        finished.append(source.name)
+
+    monkeypatch.setattr(batch, "prepare_day", prepare)
+    expected = InterruptedError if stop_reason == "STOP" else RuntimeError
+    with pytest.raises(expected):
+        batch.prepare_month(days, {"stock": set(), "etf": set()})
+    assert set(started) == {"20150106", "20150107"}
+    assert "20150107" in finished  # 另一日正常收尾，不能强杀或提前返回。
+    assert batch.state["active_dates"] == []
+    if stop_reason == "disk":
+        assert "20150106" in batch.state["failures"]
+
+
+def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, monkeypatch):
+    batch = make_batch(tmp_path, workers=2)
+    days = [raw_day(batch, d) for d in ("20150106", "20150107", "20150108")]
+    barrier = Barrier(2, timeout=5)
+    lock = Lock()
+    active = peak = 0
+    finished, imports = [], []
+
+    def prepare(source, published):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            if source in days[:2]:
+                barrier.wait()
+            batch.save("converting", current_date=source.name)
+            if source == days[0]:
+                raise ValueError("损坏包")
+        finally:
+            with lock:
+                active -= 1
+                finished.append(source.name)
+
+    def import_month(month, kind):
+        assert active == 0
+        assert set(finished) == {p.name for p in days}
+        imports.append((month, kind))
+
+    monkeypatch.setattr(batch, "prepare_day", prepare)
+    monkeypatch.setattr(batch, "published", lambda kind: set())
+    monkeypatch.setattr(batch, "recover_jobs", lambda month, kind: None)
+    monkeypatch.setattr(batch, "import_month", import_month)
+    batch.run(days)
+    assert peak == 2
+    assert batch.state["failures"] == {"20150106": "损坏包"}
+    assert imports == [("201501", "stock"), ("201501", "etf")]
+    assert batch.state["status"] == "finished_with_gaps"
+    # 所有线程共享一个原子状态文件，事件必须都是完整JSON，不能互相截断。
+    assert json.loads(batch.state_path.read_text())["active_dates"] == []
+    events = (batch.root / "events.jsonl").read_text().splitlines()
+    assert all(json.loads(line)["event"] for line in events)
