@@ -5,7 +5,8 @@ from quantstone_data.dataset_presets import _zhongtai_snapshot_fields
 def test_zhongtai_sh_code_classification() -> None:
     assert instrument_kind("600000") == "stock"
     assert instrument_kind("688001") == "stock"
-    assert instrument_kind("510300") == "etf"
+    for code in ("510300", "520900", "530000", "551000", "551900"):
+        assert instrument_kind(code) == "etf"
     assert instrument_kind("113001") is None
     assert instrument_kind("519888") is None
     assert instrument_kind("501001") is None

@@ -28,7 +28,7 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     rows = []
     for code in (
         "600001", "510500", "600000", "510300", "600001", "510300",
-        "519888", "501001", "113001",
+        "519888", "501001", "113001", "520900", "530000", "551000", "551900",
     ):
         row = ["0"] * width
         row[0:3] = [code, "20240102093000", "1.234"]
@@ -56,7 +56,7 @@ def test_rust_auction_snapshot_compatibility(tmp_path, version, width):
     for kind in ("stock", "etf"):
         name = f"20240102/l2_depth_{kind}.parquet"
         table = pq.read_table(tmp_path / "rust" / name)
-        assert table.num_rows == 4
+        assert table.num_rows == (4 if kind == "stock" else 8)
         original = pq.read_table(tmp_path / "python" / name)
         keys = [(key, "ascending") for key in ("symbol", "snapshot_time", "source_row_no")]
         assert table.equals(original.sort_by(keys))
