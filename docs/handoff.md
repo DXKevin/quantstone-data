@@ -13,7 +13,8 @@
 - 验证输出 `/tmp/quantstone-depth-rust-sorted-20261215`；没有重新导入两个已发布样本。
 - Rust多轮归并测试通过（含同代码同时间记录、跨批、null及正负零），Rust共3项；
   完整pytest198通过（13.81秒），Clippy、ruff、git diff --check通过；无前端修改。
-- 本轮源码/二进制待同步正式目录；不需要重启Web服务。全历史批次尚未启动。
+- 实现提交`dd47919`已推送并快进正式仓库，release二进制原子安装且SHA-256一致；
+  未重启Web服务，正式Parquet未替换。全历史批次尚未启动。
 - 详见 [压缩验证](sh-depth-compression-benchmark.md)；旧Python转换器仍保留原顺序，只作兼容参考。
 
 ## 2026-12-15 上海盘口无损压缩试验（未上线）
