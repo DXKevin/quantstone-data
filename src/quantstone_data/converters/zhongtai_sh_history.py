@@ -320,7 +320,7 @@ def main():
     parser.add_argument("--end", default="2099-12-31")
     parser.add_argument("--min-free-gib", type=int, default=200)
     parser.add_argument("--poll-seconds", type=float, default=5)
-    parser.add_argument("--workers", type=int, choices=(1, 2, 4), default=1,
+    parser.add_argument("--workers", type=int, choices=(1, 2, 4, 8), default=1,
                         help="同时转换的日期数；默认1，多日并行需先确认磁盘/内存余量")
     parser.add_argument("--run", action="store_true", help="实际转换并审核入库；默认只列日期")
     args = parser.parse_args()
