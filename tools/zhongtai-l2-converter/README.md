@@ -97,6 +97,8 @@ PYTHONPATH=src .venv/bin/python -u -m quantstone_data.converters.zhongtai_sh_his
   现有发布器限制，API失败后应检查任务和staging；本工具不假装提供断电后的全自动修复。
 - 原始包永久保持只读。处理范围表示磁盘已有日期，不证明所有历史交易日都齐全。
 
+双日并行实测与缓存限制见[并行验证](../../docs/sh-depth-parallel-benchmark.md)。
+
 长期运行可由独立的用户级systemd临时服务托管；它是一次性转换进程，不启动第二个Web worker。
 断开SSH/聊天后可继续；服务器重启后需手动续跑。不要在目录导入期间重启Web服务。
 
