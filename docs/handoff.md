@@ -1,16 +1,30 @@
 # Agent 工作交接
 
-## 2026-12-16 深市盘口正式契约接入（部署前）
+## 2026-12-16 深市盘口正式链路已完成（当前）
 
-- 深市股票/ETF两个独立历史契约、扫描操作与专用流式审核器已实现；无在线采集绑定。
+- 实现提交bfe003c已推送origin/main、快进生产仓库并安装Rust二进制；Web已重启且health正常。
+- 已创建并启用zhongtai.cn.stock.l2_depth.sz、zhongtai.cn.etf.l2_depth.sz，历史日文件，无在线采集绑定。
 - 原101列追加record_no为102列，单日单品种从1连续编号；主键trade_date+symbol+record_no。
-  无效生成时间仍null；时间存储统一项目timestamp[us]，原始秒/毫秒精度不变。
-- Schema JSON迁到src/quantstone_data/converters随包发布，Rust共用；转换器report版本3。
-- 旧101列样本无损升级脚本保留源文件，逐批读回比较全部原字段，再做正式审核。
-- 完整pytest240通过（16.82秒，1条既有警告）、Rust8项、ruff/clippy/fmt/diff通过。
-- 当前正在数据根imports/zhongtai_sz_depth_import_validation升级四天八文件；原样本保留。
-  尚未部署、创建正式数据集或入库；下一步完成升级，部署后通过API审核/move发布样本。
-- 不启动全历史；沪市已完成2638/2640日，两个坏包缺口不变。
+  内部序号不是交易所序号，不保证跨整日替换稳定；原业务关联键另做严格唯一/排序审核。
+- 无效生成时间仍null；时间物理单位改为项目timestamp[us]，上海本地无时区，原始秒/毫秒精度不变。
+  Schema JSON位于src/quantstone_data/converters/zhongtai_sz_depth_schema.json，Rust/Python共用。
+- 扫描器zhongtai_l2_sz增加import_stock_depth/import_etf_depth；专用审核逐批读全行，检查契约、
+  日期、分类、序号、关联键、来源、原始时间、未匹配侧空值，不清洗特殊价或填补盘口。
+- 20140102/20160509/20240102/20260105四日八文件已通过正式API扫描、复审和move发布。
+  股票38,129,041行，ETF3,505,398行，共41,634,439行；各4个分区。
+- 股票ImportJob 7c99440c-4842-4b71-915d-9669d9195f65（CollectionJob 5ef6b567-7666-4be0-8ad9-b018dbe43bbd）；
+  ETF ImportJob ed51c44a-22b6-417f-9f7c-89af17682c3c（CollectionJob 9eee53a0-48a1-4ea8-ade2-5c6c9429638d），均succeeded。
+- 样本从原101列无损升级，读回逐列比较后审核；原验证样本保留。
+  数据根imports/zhongtai_sz_depth_import_validation保存validation.json、publication.json及两份manifest。
+- 真实HTTP预览和Python SDK按日期+代码+record_no读取八个样例均通过，102列及timestamp[us]
+  保真，两数据集missing_files=0；证据read-verification.json。
+- 完整pytest240通过（16.82秒，1条既有警告）、Rust8项、ruff/clippy/fmt/diff通过；无前端修改。
+  精简核验脚本格式后定向25项再通过。新测试涵盖无统计信息的坏数据拒绝、空生成时间、
+  各版真实7z夹具、样本升级与新转换输出等价、临时DB扫描/move发布。
+- 重启曾在Waiting for application shutdown等待约120秒，随后新进程正常启动；重启前无活动数据任务。
+  关闭等待原因未定位，未改调度/线程关闭逻辑。后续若重现可单独排查，不认为已修复。
+- 下一步：深市全历史编排，接入不同年份源目录布局与断点续跑、按月审核导入；尚未启动全历史。
+  应跳过已发布四日样本。沪市2638/2640日及两个坏包缺口不变，不改沪市任务。
 
 ## 2026-12-16 深市新旧版统一表已完成样本验证（当前）
 
