@@ -8,10 +8,11 @@
   自动脚本在北京时间12/17 03:35因Web健康检查超时退出，未创建最近日期修复任务。
 - 本轮实测/health返回ok，systemd active/running，API返回两份清单分区字段ann_date。
   已通过普通API补启动12/14—12/16修复：沪6ef55fee-6c62-4922-bc44-1770a55a4056、
-  深f1391b0a-43db-4ac0-aa76-b9cf69749ad5；当前两项running，无错误。没有再次重启服务。
-- deployment-status.json已从failed更新为verifying_repair，记录resumed_after_health_timeout；
+  深f1391b0a-43db-4ac0-aa76-b9cf69749ad5；两项均已succeeded。没有再次重启服务。
+- deployment-status.json已更新为complete，记录resumed_after_health_timeout；
   post-migration-jobs.json保存实际任务ID。深市观察器可据此继续审核器就绪确认。
-- 下一步核对这两个补采任务成功及最新分区行数，再把部署状态置complete；此时不能声称补采已完成。
+- 已逐文件验证12/14—12/16行数和ann_date分区一致：沪964/965/965，深781/781/782。
+  ETF历史采集、迁移和最近清单修复已完成至12/16；12/17及以后的数据另行增量更新。
   本轮未改源码，未重跑既有测试；服务/线上契约检查已通过。
 
 ## 2026-12-16 跨日发送时间及49列兼容（转换已恢复，审核器等待空闲加载）
