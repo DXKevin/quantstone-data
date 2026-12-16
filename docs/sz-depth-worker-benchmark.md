@@ -61,3 +61,12 @@ sz-workers10-ssd-20261216.jsonl；短窗口只反映运行阶段，不代表整�
 本轮60秒/30点实测：sdd平均忙碌99.9%、写入127.1MB/s；HDD输出sda/sdc忙碌
 2.5%/7.3%、写入约0/2.5MB/s；源sdb读取6.6MB/s。说明临时写入已转移至SSD，
 不代表SSD无限吞吐，也未构成完整月份加速结论；10worker下仍需观察排序归并与最终复制阶段。
+
+## 2026-12-16 设备核实与NVMe迁移更正
+
+上文把sdd和`/mnt/ntfs_ssd`称为SSD是错误的：实际为TOSHIBA MQ04UBD200 USB机械硬盘。
+原负载数值有效，但不能据此推断SSD性能。真正NVMe为Predator SSD GM9，`/home`位于该设备。
+用户已批准改用`/home/quantadmin/quantstone-cache/zhongtai_sz_depth_history`，迁移时可用约2736GiB。
+旧盘十个在途转换已停止，partial保留；新的正式10worker运行需等待在线ETF任务完成后加载审核器。
+真实20140324在NVMe上的完整单日转换耗时65.33秒，股票7939845行、ETF182700行均审核通过。
+这是单日实测，不代表满10worker吞吐；后续仍需观察源HDD读取与最终HDD复制带来的上限。
