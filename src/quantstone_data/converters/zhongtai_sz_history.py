@@ -124,7 +124,7 @@ def main():
     parser.add_argument('--api-url', default='http://127.0.0.1:5173/api/v1')
     parser.add_argument('--start', default='1900-01-01')
     parser.add_argument('--end', default='2099-12-31')
-    parser.add_argument('--workers', type=int, choices=(1, 2, 4, 8), default=1)
+    parser.add_argument('--workers', type=int, choices=(1, 2, 4, 8, 10), default=1)
     parser.add_argument('--min-free-gib', type=int, default=300)
     parser.add_argument('--poll-seconds', type=float, default=5)
     parser.add_argument('--run', action='store_true')

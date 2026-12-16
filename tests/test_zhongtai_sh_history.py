@@ -154,14 +154,14 @@ def test_batch_continues_bad_day_and_moves_month_via_api(tmp_path, monkeypatch, 
     assert len(catalog["etf"]) == 2
 
 
-@pytest.mark.parametrize("workers", [2, 4, 8])
+@pytest.mark.parametrize("workers", [2, 4, 8, 10])
 @pytest.mark.parametrize("stop_reason", ["STOP", "disk"])
 def test_parallel_drains_started_days_without_starting_more(
     tmp_path, monkeypatch, stop_reason, workers,
 ):
     batch = make_batch(tmp_path, workers=workers)
     names = ("20150106", "20150107", "20150108", "20150109", "20150112",
-             "20150113", "20150114", "20150115", "20150116")
+             "20150113", "20150114", "20150115", "20150116", "20150119", "20150120")
     days = [raw_day(batch, d) for d in names[:workers + 1]]
     barrier = Barrier(workers, timeout=5)
     signalled = Event()
@@ -203,11 +203,11 @@ def test_parallel_drains_started_days_without_starting_more(
         assert "20150106" in batch.state["failures"]
 
 
-@pytest.mark.parametrize("workers", [2, 4, 8])
+@pytest.mark.parametrize("workers", [2, 4, 8, 10])
 def test_parallel_failure_continues_and_import_waits_for_all_dates(tmp_path, monkeypatch, workers):
     batch = make_batch(tmp_path, workers=workers)
     names = ("20150106", "20150107", "20150108", "20150109", "20150112",
-             "20150113", "20150114", "20150115", "20150116")
+             "20150113", "20150114", "20150115", "20150116", "20150119", "20150120")
     days = [raw_day(batch, d) for d in names[:workers + 1]]
     barrier = Barrier(workers, timeout=5)
     lock = Lock()

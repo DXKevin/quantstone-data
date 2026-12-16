@@ -118,7 +118,7 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
   --workers 4 --min-free-gib 300 --run
 ```
 
-不带`--run`只盘点；范围可用`--start/--end`限制。默认workers=1；本机初始采用4，未声称最优。
+不带`--run`只盘点；范围可用`--start/--end`限制。默认workers=1；支持1/2/4/8/10。本机初始采用4，10正在实测，未声称最优。
 STOP文件放在work-root，等待所有在途日期/已提交导入安全结束；恢复时移走STOP并使用原路径、
 API与来源优先顺序。workers允许调整。不要强杀Rust，也不要删除原始压缩包或失败现场。
 成功转换报告持久化到reports/YYYYMMDD.json；102列、版本3、报告日期/行数验证后才拆分品种，

@@ -72,3 +72,19 @@ def test_old_report_rejected_and_resume_source_guard(tmp_path):
     obj.args.sources.append(tmp_path / 'other')
     with pytest.raises(ValueError, match='原始目录'):
         ShenzhenBatch(obj.args)
+
+
+def test_cli_accepts_ten_workers_without_running(tmp_path):
+    import subprocess
+    import sys
+
+    (tmp_path / 'raw/2014/01/02').mkdir(parents=True)
+    result = subprocess.run([
+        sys.executable, '-m', 'quantstone_data.converters.zhongtai_sz_history',
+        '--source', str(tmp_path / 'raw'), '--data-root', str(tmp_path / 'data'),
+        '--work-root', str(tmp_path / 'data/imports/history'),
+        '--converter', str(tmp_path / 'converter'), '--workers', '10',
+    ], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)['dates'] == 1
+    assert not (tmp_path / 'data').exists()
