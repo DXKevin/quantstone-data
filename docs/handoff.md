@@ -1,21 +1,29 @@
 # Agent 工作交接
 
-## 2026-12-16 深市SSD转换（部署中，优先阅读）
+## 2026-12-16 深市SSD转换已部署（当前，优先阅读）
 
 - 用户授权SSD中间处理、HDD最终发布。新增scratch-root，完整TSV/排序/Parquet在SSD，
   成品串行跨盘复制、fsync和SHA回读校验，HTTP审核/move发布后两侧一致才清理SSD。
 - 原10worker已通过STOP自然收尾至2014-03-14并paused，已有产物保留，Web未重启。
-  下一步提交、推送、快进生产并以原work-root、10worker及SSD参数恢复；目前STOP尚在。
-- scratch-root计划/mnt/ntfs_ssd/quantstone-cache/zhongtai_sz_depth_history；SSD保留200GiB，
+  实现998f3c4已推送并快进生产，STOP移除，原服务以10worker及SSD参数恢复；
+  invocation=261ff823334a4c75b0761af4d19dcdc9，启动MainPID1691275，Web健康检查正常。
+- scratch-root为/mnt/ntfs_ssd/quantstone-cache/zhongtai_sz_depth_history；SSD保留200GiB，
   每个在途日预算64GiB，HDD保留300GiB。SSD剩余约1.3TiB；不是单日峰值硬上限。
 - 独立样本20140103在SSD转换+复制100.02秒，股票372098571字节、ETF5001165字节，
   与正式基准SHA逐字节一致；确认Catalog后SSD清理通过，没有替换正式文件。
   证据在imports/sz-ssd-validation-20261216/verification.json，不能与不同日期并行耗时直接比倍数。
+  此次两份HDD验证副本已清理，脚本、日志和报告保留。
 - 完整pytest256通过（16.39秒，1条既有弃用警告）、ruff/diff通过；无Rust/前端变更。
   覆盖复制校验失败后恢复、发布前保留、错误Catalog拒清理、磁盘预算、旧失败partial保留、
   路径归属、复制串行和拆分中断恢复。既有20140129/20140211失败时间记录不处理。
+- 恢复后从2014-03-17起推进，20140324在SNAPSHOT行3129081出现非法生成时间，
+  拒绝该日并保留SSD.partial；其他10个日期继续，不因切换存储放宽校验。
 - transfers/YYYYMMDD.json保存复制校验凭据；清理只处理确认双侧正式内容一致的日期。
   恢复时必须保留scratch-root；复制.copying可重试，转换.partial须人工处理。
+- SSD启动后60秒采样确认中间写入迁移：sdd平均127.1MB/s，sda/sdc约0/2.5MB/s；
+  SSD也接近满忙碌，尚不能宣称稳定加速倍数。证据见sz-depth-worker-benchmark.md。
+- 下一步观察按月正式审核发布及SSD清理，持续关注后期日期峰值；全历史尚未完成，
+  三个非法时间日期需要后续独立核查。服务仍为临时用户单元，主机重启后需按文档手动续跑。
 
 ## 2026-12-16 深市已切换10worker上限（当前，性能观察中）
 
