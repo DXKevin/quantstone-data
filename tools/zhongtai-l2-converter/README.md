@@ -106,3 +106,6 @@ PYTHONPATH=src .venv/bin/python -u -m quantstone_data.converters.zhongtai_sh_his
 
 全历史版本已补齐2024—2025年出现的520/530/551 ETF代码段，仍排除519、501/LOF、债券等。
 这属于品种筛选完整性修复，不修改209列契约；Python参考转换器同步修改并做跨语言验证。
+
+深市旧版使用独立二进制`zhongtai-sz-depth-converter`，不改变沪市格式；见
+[深市旧版转换说明](SZ-LEGACY.md)。目前仅进行双日样本验证，未启动深市全历史或正式发布。

@@ -1,0 +1,458 @@
+[
+  {
+    "name": "symbol",
+    "data_type": "string",
+    "nullable": false,
+    "description": "深市证券代码，保留前导零"
+  },
+  {
+    "name": "trade_date",
+    "data_type": "date",
+    "nullable": false,
+    "description": "交易日期"
+  },
+  {
+    "name": "generated_time",
+    "data_type": "timestamp_ms",
+    "nullable": true,
+    "description": "由旧DATATIMESTAMP转换的上海本地时间；0为空，不保证随所有字段更新"
+  },
+  {
+    "name": "send_time",
+    "data_type": "timestamp_ms",
+    "nullable": false,
+    "description": "上海本地发送时间；旧版秒精度，补零不提升原始精度"
+  },
+  {
+    "name": "source_format",
+    "data_type": "string",
+    "nullable": false,
+    "description": "原始格式标记sz_legacy，非HEAD版本"
+  },
+  {
+    "name": "match_status",
+    "data_type": "string",
+    "nullable": false,
+    "description": "matched/base_only/depth_only"
+  },
+  {
+    "name": "base_source_file",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始压缩包名"
+  },
+  {
+    "name": "base_source_row_no",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "base包内文本行号，从1开始"
+  },
+  {
+    "name": "base_raw_generated_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始生成时间文本，含无效0"
+  },
+  {
+    "name": "base_raw_send_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始发送时间文本"
+  },
+  {
+    "name": "depth_source_file",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始压缩包名"
+  },
+  {
+    "name": "depth_source_row_no",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "depth包内文本行号，从1开始"
+  },
+  {
+    "name": "depth_raw_generated_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始生成时间文本，含无效0"
+  },
+  {
+    "name": "depth_raw_send_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始发送时间文本"
+  },
+  {
+    "name": "pre_close_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "昨收价"
+  },
+  {
+    "name": "open_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "开盘价"
+  },
+  {
+    "name": "high_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最高价"
+  },
+  {
+    "name": "low_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最低价，保留999999.999等原始特殊值"
+  },
+  {
+    "name": "last_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "最新价"
+  },
+  {
+    "name": "num_trades",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "成交笔数"
+  },
+  {
+    "name": "total_volume_trade",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "累计成交量"
+  },
+  {
+    "name": "total_value_trade",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "累计成交金额"
+  },
+  {
+    "name": "total_long_position",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "持仓量"
+  },
+  {
+    "name": "pe_ratio_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "原PERATIO1"
+  },
+  {
+    "name": "pe_ratio_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "原PERATIO2，按品种解释，不擅自统一含义"
+  },
+  {
+    "name": "end_of_day_marker",
+    "data_type": "string",
+    "nullable": true,
+    "description": "原ENDOFDAYMAKER"
+  },
+  {
+    "name": "total_offer_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "委托卖出总量"
+  },
+  {
+    "name": "weighted_avg_offer_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均卖出价"
+  },
+  {
+    "name": "total_bid_qty",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "委托买入总量"
+  },
+  {
+    "name": "weighted_avg_bid_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均买入价"
+  },
+  {
+    "name": "offer_price_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖1价"
+  },
+  {
+    "name": "offer_price_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖2价"
+  },
+  {
+    "name": "offer_price_3",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖3价"
+  },
+  {
+    "name": "offer_price_4",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖4价"
+  },
+  {
+    "name": "offer_price_5",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖5价"
+  },
+  {
+    "name": "offer_price_6",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖6价"
+  },
+  {
+    "name": "offer_price_7",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖7价"
+  },
+  {
+    "name": "offer_price_8",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖8价"
+  },
+  {
+    "name": "offer_price_9",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖9价"
+  },
+  {
+    "name": "offer_price_10",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "卖10价"
+  },
+  {
+    "name": "offer_qty_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖1量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖2量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖3量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖4量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖5量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖6量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖7量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖8量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖9量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "offer_qty_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖10量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_price_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买1价"
+  },
+  {
+    "name": "bid_price_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买2价"
+  },
+  {
+    "name": "bid_price_3",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买3价"
+  },
+  {
+    "name": "bid_price_4",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买4价"
+  },
+  {
+    "name": "bid_price_5",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买5价"
+  },
+  {
+    "name": "bid_price_6",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买6价"
+  },
+  {
+    "name": "bid_price_7",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买7价"
+  },
+  {
+    "name": "bid_price_8",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买8价"
+  },
+  {
+    "name": "bid_price_9",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买9价"
+  },
+  {
+    "name": "bid_price_10",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "买10价"
+  },
+  {
+    "name": "bid_qty_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买1量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_2",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买2量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_3",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买3量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_4",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买4量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_5",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买5量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_6",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买6量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_7",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买7量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_8",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买8量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_9",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买9量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_qty_10",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买10量；旧版卖量按XTP更正的一到十顺序映射"
+  },
+  {
+    "name": "bid_num_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买一总委托笔数"
+  },
+  {
+    "name": "bid_shown_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "买一揭示委托笔数"
+  },
+  {
+    "name": "bid_order_queue_1",
+    "data_type": "string",
+    "nullable": true,
+    "description": "买一原始委托队列，保留竖线分隔及空字符串"
+  },
+  {
+    "name": "offer_num_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖一总委托笔数"
+  },
+  {
+    "name": "offer_shown_orders_1",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "卖一揭示委托笔数"
+  },
+  {
+    "name": "offer_order_queue_1",
+    "data_type": "string",
+    "nullable": true,
+    "description": "卖一原始委托队列，保留竖线分隔及空字符串"
+  }
+]

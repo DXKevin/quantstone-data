@@ -12,3 +12,7 @@ arrow-array = "60.2"
 arrow-schema = "60.2"
 arrow-select = "60.2"
 parquet = { version = "60.2", features = ["arrow"] }
+
+[[bin]]
+name = "zhongtai-sz-depth-converter"
+path = "src/bin/sz_depth.rs"
