@@ -7,7 +7,7 @@
 - 新预置、CollectorContext、清单采集器已支持按披露日；源 API 使用交易日期范围，
   全市场分段分页并前溯30自然日，按 ann_date 筛选缓存/审核/归档。可配置
   TUSHARE_PCF_DISCLOSURE_LOOKBACK_DAYS；现有历史最大间隔沪12天/深13天，
-  不保证任意超长延迟，超窗或后续修订需扩窗修复。ann_date 请求参数实测被官方忽略，不能使用。
+  不保证任意大的日期差，超窗或后续修订需扩窗修复。ann_date 请求参数实测被官方忽略，不能使用。
 - 官方2026-12-16真实采集：沪965行、深782行，均包含 trade_date 12/14和12/15，审核通过。
   结果仅在/tmp/pcf-ann-live，未发布；先前仅查12/15会漏20/21行。
 - 全量pytest292项通过（19.11秒，内存临时目录），补强日期不相同的HTTP读取测试后23项PCF测试通过；
@@ -23,10 +23,14 @@
 - 审计：var/maintenance/pcf-ann-date-20261216/plan.json保存原Catalog/契约和新文件摘要。
   deployment-code.json固定当前源码、计划和部署脚本指纹；任何源码或计划变化都会停止自动部署。
 - 已启动一次性用户服务quantstone-pcf-ann-after-idle.service，invocation=a15602d70c9647be951f470f723c7609。
-  当前deployment-status.json为waiting_for_idle、active_records=5；两项篮子运行、三项排队，未重启Web。
+  21:35复查deployment-status.json仍为waiting_for_idle、active_records=3；两项运行、一项排队，未重启Web。
   它每30秒检查所有在线采集/导入/合并，空闲复查且不临近定时触发后停止Web、apply、启动并检查健康，
-  再创建两份清单从2026-12-14至部署当天的正常修复任务，补齐晚披露行。
+  再创建两份清单从2026-12-14至部署当天的正常修复任务，补齐仅查T−1会遗漏的跨境ETF清单。
   两份清单当前没有定时计划；未新增或调整现有定时设置。独立中泰历史转换不受本次改动影响。
+- 语义纠正：日期差是清单引用历史净值/现金差额的T−1/T−2口径，不能笼统称为晚披露。
+  16日沪市945条引用15日、20条引用14日；深市761/21条，各市场无重复ETF代码。
+  引用14日均为境外ETF；博时513500官方清单已核实，详见etf-pcf.md。采集和迁移方案不变。
+- 本轮仅修正文档，源码/迁移计划/守候脚本均未改，不影响部署指纹；沿用已通过的292项回归。
 - 下一步必须检查deployment-status.json是否complete、post-migration-jobs.json的两个任务是否成功，
   然后核对线上契约ann_date、覆盖和读取；不能把prepare完成或守候启动误报为已部署。
   服务不是开机启动；重启机器会丢失守候，需检查后恢复。取消可停止该用户服务或创建CANCEL_DEPLOY文件。
