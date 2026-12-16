@@ -101,7 +101,8 @@ def _etf_pcf_presets() -> tuple[DatasetPreset, ...]:
                     dataset_name=api_name,
                     display_name=name,
                     description=(
-                        f"TuShare {api_name}，按交易日保存全部返回记录；数值缺失标记转为空值。"
+                        f"TuShare {api_name}，按{'交易日' if basket else '披露日'}保存记录；"
+                        "数值缺失标记转为空值。"
                     ),
                     update_frequency="daily",
                     time_granularity="day",
@@ -115,14 +116,14 @@ def _etf_pcf_presets() -> tuple[DatasetPreset, ...]:
                         for purpose in ("initial", "incremental", "repair")
                     ],
                     storage_policy={
-                        "logical_partition_field": "trade_date",
+                        "logical_partition_field": "trade_date" if basket else "ann_date",
                         "calendar_dataset_id": "tushare.cn.stock.trade_cal",
                         "layout": "daily",
                         "write_strategy": "replace_partition",
                         "compaction": None,
                     },
                     primary_key=primary_key,
-                    time_field="trade_date",
+                    time_field="trade_date" if basket else "ann_date",
                     fields=fields,
                 ),
             )

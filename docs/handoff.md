@@ -1,5 +1,39 @@
 # Agent 工作交接
 
+## 2026-12-16 ETF 申赎清单改为 ann_date（已实现/已准备，等待篮子空闲自动部署）
+
+- 用户明确要求两份 etf_bs_sh_detail/etf_bs_sz_detail 的历史物理文件也改为 ann_date，
+  不仅改面板。两份篮子 etf_*_cons 不改。原始 trade_date、全部字段值与三字段主键保留。
+- 新预置、CollectorContext、清单采集器已支持按披露日；源 API 使用交易日期范围，
+  全市场分段分页并前溯30自然日，按 ann_date 筛选缓存/审核/归档。可配置
+  TUSHARE_PCF_DISCLOSURE_LOOKBACK_DAYS；现有历史最大间隔沪12天/深13天，
+  不保证任意超长延迟，超窗或后续修订需扩窗修复。ann_date 请求参数实测被官方忽略，不能使用。
+- 官方2026-12-16真实采集：沪965行、深782行，均包含 trade_date 12/14和12/15，审核通过。
+  结果仅在/tmp/pcf-ann-live，未发布；先前仅查12/15会漏20/21行。
+- 全量pytest292项通过（19.11秒，内存临时目录），补强日期不相同的HTTP读取测试后23项PCF测试通过；
+  ruff/diff检查通过。未改前端，无需重新构建。磁盘临时目录测试已停止，避免I/O超时干扰。
+- 显式迁移工具 quantstone_data.migrations.pcf_ann_date 提供 prepare/apply/rollback。
+  prepare核对源SHA/主键/行数/日期，再按披露日写独立文件并逐字段回读相等；apply停Web后
+  一个事务切换两份Catalog和契约。原物理文件原位保留，不自动删除；回退拒绝覆盖迁移后的新数据。
+  旧任务标记legacy_partition_field，禁止直接重试或执行旧日期；旧失败不污染新覆盖图。
+- 真实prepare已完成：沪1,010,661行、深641,222行，原各2,904个交易日分区，
+  新各2,905个披露日分区，2015-01-06至2026-12-16。总行数1,651,883完全保留。
+  迁移不会凭空补出2015-01-05或其他原本未采到的记录。新文件名ann-migration-UUID.parquet，
+  目前尚未加入正式Catalog；在线契约与Catalog仍为trade_date，截至12/15。
+- 审计：var/maintenance/pcf-ann-date-20261216/plan.json保存原Catalog/契约和新文件摘要。
+  deployment-code.json固定当前源码、计划和部署脚本指纹；任何源码或计划变化都会停止自动部署。
+- 已启动一次性用户服务quantstone-pcf-ann-after-idle.service，invocation=a15602d70c9647be951f470f723c7609。
+  当前deployment-status.json为waiting_for_idle、active_records=5；两项篮子运行、三项排队，未重启Web。
+  它每30秒检查所有在线采集/导入/合并，空闲复查且不临近定时触发后停止Web、apply、启动并检查健康，
+  再创建两份清单从2026-12-14至部署当天的正常修复任务，补齐晚披露行。
+  两份清单当前没有定时计划；未新增或调整现有定时设置。独立中泰历史转换不受本次改动影响。
+- 下一步必须检查deployment-status.json是否complete、post-migration-jobs.json的两个任务是否成功，
+  然后核对线上契约ann_date、覆盖和读取；不能把prepare完成或守候启动误报为已部署。
+  服务不是开机启动；重启机器会丢失守候，需检查后恢复。取消可停止该用户服务或创建CANCEL_DEPLOY文件。
+  若准备期间用户手动更新两份清单导致Catalog改变，apply会安全拒绝；重新prepare后才能部署。
+  若后续Agent要改源码，先检查/停止守候并在验证后更新指纹，不要让它部署未验证代码。
+
+
 ## 2026-12-16 TuShare 快照空值与 namechange 分页修复
 
 - 实测官方 namechange 第一页 10,000 行、第二页 4,295 行，共 14,295 个唯一主键；

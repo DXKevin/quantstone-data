@@ -167,7 +167,14 @@ def collect(api_name: str, context: CollectionContext, parameters: dict, fields:
         api_name.endswith("_cons") and context.range_start is not None
         and context.range_end is not None and context.range_start < context.range_end
     )
-    if use_range:
+    partition_field = context.partition_field
+    disclosure = not api_name.endswith("_cons") and partition_field == "ann_date"
+    if disclosure:
+        from .pcf_disclosure import cached_day as disclosure_day
+
+        rows, lookback = disclosure_day(api_name, context, trade_date, source_fields)
+        codes, queried_etfs = [], None
+    elif use_range:
         from .pcf_range import cached_day
 
         rows, queried_etfs = cached_day(api_name, context, trade_date, source_fields)
@@ -205,22 +212,25 @@ def collect(api_name: str, context: CollectionContext, parameters: dict, fields:
         [pa.field(f["name"], arrow_type(f["data_type"]), f["nullable"]) for f in fields]
     )
     table = pa.Table.from_pylist(normalized, schema=schema)
-    target = context.staging_dir / "outputs" / f"trade_date={trade_date}.parquet"
+    target = context.staging_dir / "outputs" / f"{partition_field}={trade_date}.parquet"
     target.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, target, compression="zstd")
     return CollectionResult(
         outputs={
             dataset_id: [
-                DatasetArtifact(dataset_id, target, {"trade_date": trade_date}, table.num_rows)
+                DatasetArtifact(dataset_id, target, {partition_field: trade_date}, table.num_rows)
             ]
         },
         provenance={
             "api": api_name,
             "api_url": load_api_url(),
-            "trade_date": trade_date,
-            "pages": None if use_range else pages,
+            "partition_field": partition_field,
+            "partition_date": trade_date,
+            "source_lookback_days": lookback if disclosure else None,
+            "pages": None if use_range or disclosure else pages,
             "queried_etfs": queried_etfs,
-            "fetch_mode": "code_date_range" if use_range else "daily",
+            "fetch_mode": ("trade_range_to_ann_date" if disclosure
+                           else "code_date_range" if use_range else "daily"),
             "universe": "etf_basic L/D/P" if api_name.endswith("_cons") else None,
             "page_size": PAGE_SIZES[api_name],
         },

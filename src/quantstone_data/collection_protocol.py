@@ -28,6 +28,7 @@ class CollectionContext:
     range_end: date | None = None
     job_id: str | None = None
     cancel_requested: Callable[[], bool] | None = None
+    partition_field: str = "trade_date"
 
 
 @dataclass(frozen=True)
