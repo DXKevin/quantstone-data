@@ -6,7 +6,7 @@ import pyarrow.parquet as pq
 from ...collection_protocol import CollectionContext, CollectionResult, DatasetArtifact
 from ...field_types import arrow_type, normalize_value
 from ...provider_http import post_json
-from ..tushare_cn_stock.stock_basic import load_api_url, raise_api_error
+from ..tushare_cn_stock.stock_basic import CollectionError, load_api_url, raise_api_error
 
 DATASET_ID = "tushare.cn.etf.etf_basic"
 LIST_STATUSES = ("L", "D", "P")
@@ -25,21 +25,22 @@ def _call(token: str, list_status: str, fields: list[str]) -> list[dict]:
     )
     if body.get("code") != 0:
         raise_api_error(body, "TuShare etf_basic 接口调用失败")
-    data = body.get("data") or {}
+    data = body.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise CollectionError("etf_basic 返回的数据结构无效")
     returned_fields = data.get("fields") or []
-    return [
-        dict(zip(returned_fields, item, strict=False))
-        for item in data.get("items") or []
-    ]
+    if len(returned_fields) != len(set(returned_fields)) or set(fields) - set(returned_fields):
+        raise CollectionError("etf_basic 返回字段缺失或重复，拒绝发布")
+    if any(len(item) != len(returned_fields) for item in data["items"]):
+        raise CollectionError("etf_basic 返回行与字段数量不一致")
+    return [dict(zip(returned_fields, item, strict=False)) for item in data.get("items") or []]
 
 
 def collect(
     context: CollectionContext,
     field_contracts: list[dict],
 ) -> CollectionResult:
-    source_fields = [
-        item.get("source_name") or item["name"] for item in field_contracts
-    ]
+    source_fields = [item.get("source_name") or item["name"] for item in field_contracts]
     by_code: dict[str, dict] = {}
     for status in LIST_STATUSES:
         for row in _call(context.token, status, source_fields):
