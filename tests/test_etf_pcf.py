@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -198,7 +198,9 @@ def test_api_initial_incremental_repair_and_read(api, tmp_path, monkeypatch):
 
     def page(name, token, day, offset, fields, ts_code=None):
         calls.append((day, offset))
-        return [{**row_for(api), "trade_date": day}] if offset == 0 else []
+        trade = (day if api.endswith("_cons") else
+                 (date.fromisoformat(day) - timedelta(days=1)).strftime("%Y%m%d"))
+        return [{**row_for(api), "trade_date": trade, "ann_date": day}] if offset == 0 else []
 
     monkeypatch.setattr(
         pcf,
@@ -209,7 +211,7 @@ def test_api_initial_incremental_repair_and_read(api, tmp_path, monkeypatch):
     monkeypatch.setattr(
         pcf, "_request",
         lambda name, token, params, fields: page(
-            name, token, params["end_date"], params["offset"], fields, params["ts_code"]
+            name, token, params["end_date"], params["offset"], fields, params.get("ts_code")
         ),
     )
     with TestClient(app) as client:
@@ -255,12 +257,17 @@ def test_api_initial_incremental_repair_and_read(api, tmp_path, monkeypatch):
                     break
                 time.sleep(0.01)
             assert job["status"] == "succeeded", job
-        assert calls == [
-            (day, offset) for day in ("20261211", "20261214", "20261211") for offset in (0, 1)
-        ]
+        days = (["20261211", "20261214", "20261211"] if api.endswith("_cons")
+                else ["20261211", "20261212", "20261214", "20261211"])
+        assert calls == [(day, offset) for day in days for offset in (0, 1)]
         response = client.get(f"/api/v1/datasets/{c.id}/rows?start=2026-12-11&end=2026-12-14")
         assert response.status_code == 200, response.text
         assert len(response.json()["rows"]) == 2
+        if not api.endswith("_cons"):
+            assert {row["ann_date"] for row in response.json()["rows"]} == {
+                "2026-12-11", "2026-12-14"}
+            assert {row["trade_date"] for row in response.json()["rows"]} == {
+                "2026-12-10", "2026-12-13"}
         download = client.get(f"/api/v1/datasets/{c.id}/download?start=2026-12-11&end=2026-12-14")
         assert download.status_code == 200
         assert pq.read_table(pa.BufferReader(download.content)).num_rows == 2

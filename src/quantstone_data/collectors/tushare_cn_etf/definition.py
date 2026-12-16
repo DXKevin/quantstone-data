@@ -164,7 +164,9 @@ PCF_NAMES = {
 OPERATIONS += tuple(
     CollectorOperation(
         key=f"{api_name}_{purpose}", name=f"{name}{label}",
-        description="按交易日分页采集全市场数据，审核通过后发布日分区。",
+        description=("按交易日分页采集全市场数据，审核通过后发布日分区。"
+                     if api_name.endswith("_cons") else
+                     "日期范围指披露日；查询前溯交易日期范围，按 ann_date 审核和发布。"),
         purpose=purpose,
         parameters=INCREMENTAL_PARAMETERS if purpose == "incremental" else DATE_RANGE_PARAMETERS,
         datasets=(f"tushare.cn.etf.{api_name}",), function=partial(pcf.collect, api_name),

@@ -359,6 +359,8 @@ def _execute_daily_job(
     data_root: Path,
     session: Session,
 ) -> CollectionJobRead:
+    if (job.parameters or {}).get("legacy_partition_field"):
+        raise HTTPException(status_code=409, detail="该历史任务按交易日定义；请按披露日新建任务")
     if job.operation == "incremental" and job.start_date is None:
         latest_partition = session.scalar(
             select(CatalogPartition.partition_key)
@@ -448,6 +450,7 @@ def _execute_daily_job(
         context = CollectionContext(
             run.id, run_directory, token, data_root=data_root,
             range_start=job.start_date, range_end=job.end_date, job_id=job.id,
+            partition_field=dataset.storage_policy["logical_partition_field"],
             cancel_requested=lambda job_id=job.id: job_id in _CANCEL_REQUESTS,
         )
         try:
@@ -1023,6 +1026,8 @@ def retry_collection_job(
     source = session.get(CollectionJob, job_id)
     if source is None:
         raise HTTPException(status_code=404, detail="collection job not found")
+    if (source.parameters or {}).get("legacy_partition_field"):
+        raise HTTPException(status_code=409, detail="该历史任务按交易日定义；请按披露日新建任务")
     if source.input_method != InputMethod.COLLECTOR.value:
         raise HTTPException(status_code=409, detail="只有采集器任务可以重试")
     if source.status not in RETRYABLE_JOB_STATUSES:

@@ -321,6 +321,21 @@ def upgrade_sqlite_schema(engine: Engine) -> None:
             )
         )
 
+        # 用户确认：供应商历史公告日及待上市 ETF 交易所允许缺失。
+        # 只放宽这两个非主键字段，不改变名称、类型或已有数据。
+        for dataset_id, field_name in (
+            ("tushare.cn.stock.namechange", "ann_date"),
+            ("tushare.cn.etf.etf_basic", "exchange"),
+        ):
+            connection.execute(
+                text(
+                    "UPDATE dataset_fields SET nullable = 1 WHERE name = :field_name "
+                    "AND schema_version_id IN (SELECT id FROM dataset_schema_versions "
+                    "WHERE dataset_id = :dataset_id)"
+                ),
+                {"dataset_id": dataset_id, "field_name": field_name},
+            )
+
         # index_basic 官方文档把基期、基点和发布日期标为必选，但真实历史记录存在空值。
         # 仅在尚未发布任何分区时放宽初始契约，避免修改已有数据集的实质契约。
         connection.execute(

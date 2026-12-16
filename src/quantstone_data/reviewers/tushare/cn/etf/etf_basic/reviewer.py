@@ -27,16 +27,14 @@ def _check_domain(table) -> list[dict]:
         if invalid:
             errors.append({"rule": "ts_code_format", "count": len(invalid), "sample": invalid[:5]})
     if "list_status" in table.column_names:
-        invalid = [
-            value
-            for value in table["list_status"].to_pylist()
-            if value not in STATUSES
-        ]
+        invalid = [value for value in table["list_status"].to_pylist() if value not in STATUSES]
         if invalid:
             errors.append({"rule": "list_status_domain", "count": len(invalid)})
     if "exchange" in table.column_names:
         invalid = [
-            value for value in table["exchange"].to_pylist() if value not in EXCHANGES
+            value
+            for value in table["exchange"].to_pylist()
+            if value is not None and value not in EXCHANGES
         ]
         if invalid:
             errors.append({"rule": "exchange_domain", "count": len(invalid)})

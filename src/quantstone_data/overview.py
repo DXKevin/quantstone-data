@@ -470,8 +470,9 @@ def dataset_coverage(
         }
         failures: dict[str, str | None] = {}
         review_cache: dict[str, dict[str, str]] = {}
-        for key, run_error, job_id in session.execute(
-            select(CollectionRun.partition_key, CollectionRun.error, CollectionRun.job_id)
+        for key, run_error, job_id, parameters in session.execute(
+            select(CollectionRun.partition_key, CollectionRun.error, CollectionRun.job_id,
+                   CollectionJob.parameters)
             .join(CollectionJob, CollectionJob.id == CollectionRun.job_id)
             .where(
                 CollectionJob.dataset_id == dataset.id,
@@ -479,6 +480,8 @@ def dataset_coverage(
                 CollectionRun.status.in_(FAILED_RUN_STATUSES),
             )
         ).all():
+            if (parameters or {}).get("legacy_partition_field"):
+                continue
             if failures.get(key):
                 continue
             text = run_error
