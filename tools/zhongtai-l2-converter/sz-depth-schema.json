@@ -15,19 +15,19 @@
     "name": "generated_time",
     "data_type": "timestamp_ms",
     "nullable": true,
-    "description": "由旧DATATIMESTAMP转换的上海本地时间；0为空，不保证随所有字段更新"
+    "description": "上海本地生成时间；旧DATATIMESTAMP、新OrigTime；旧0为空，旧时间不保证随所有字段更新"
   },
   {
     "name": "send_time",
     "data_type": "timestamp_ms",
     "nullable": false,
-    "description": "上海本地发送时间；旧版秒精度，补零不提升原始精度"
+    "description": "上海本地发送时间，优先基础行，否则档位行；两侧原始发送时间另存，旧秒/新毫秒精度"
   },
   {
     "name": "source_format",
     "data_type": "string",
     "nullable": false,
-    "description": "原始格式标记sz_legacy，非HEAD版本"
+    "description": "原始格式sz_legacy或sz_v5，决定时间精度与关联规则"
   },
   {
     "name": "match_status",
@@ -454,5 +454,155 @@
     "data_type": "string",
     "nullable": true,
     "description": "卖一原始委托队列，保留竖线分隔及空字符串"
+  },
+  {
+    "name": "px_change_1",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "与昨收价比涨跌"
+  },
+  {
+    "name": "px_change_2",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "与今开价比涨跌"
+  },
+  {
+    "name": "trading_phase_code",
+    "data_type": "string",
+    "nullable": true,
+    "description": "交易阶段原文：O开盘竞价/T连续/C收盘竞价等；旧版无此列，不推算"
+  },
+  {
+    "name": "pre_nav",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "基金T-1净值"
+  },
+  {
+    "name": "real_time_nav",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "基金实时参考净值IOPV"
+  },
+  {
+    "name": "warrant_premium_rate",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "权证溢价率"
+  },
+  {
+    "name": "up_limit_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "涨停价"
+  },
+  {
+    "name": "down_limit_px",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "跌停价"
+  },
+  {
+    "name": "vwap",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均价，20170512新增"
+  },
+  {
+    "name": "xj",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "加权平均价涨跌，20170512新增"
+  },
+  {
+    "name": "xk",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "昨收盘加权平均价，20170512新增"
+  },
+  {
+    "name": "xwsize",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "ETF申购数量，20240104新增，原规范允许小数"
+  },
+  {
+    "name": "xwnum",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF申购笔数，20240104新增"
+  },
+  {
+    "name": "xxsize",
+    "data_type": "float64",
+    "nullable": true,
+    "description": "ETF赎回数量，20240104新增，原规范允许小数"
+  },
+  {
+    "name": "xxnum",
+    "data_type": "int64",
+    "nullable": true,
+    "description": "ETF赎回笔数，20240104新增"
+  },
+  {
+    "name": "base_raw_recv_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始接收时间；新版独有，按原文保留"
+  },
+  {
+    "name": "base_raw_db_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始入库时间；新版独有，按原文保留"
+  },
+  {
+    "name": "base_channel_no",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始频道代码；新版独有，按原文保留"
+  },
+  {
+    "name": "base_security_id_source",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始证券代码源；新版独有，按原文保留"
+  },
+  {
+    "name": "base_md_stream_id",
+    "data_type": "string",
+    "nullable": true,
+    "description": "base原始行情类别；新版独有，按原文保留"
+  },
+  {
+    "name": "depth_raw_recv_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始接收时间；新版独有，按原文保留"
+  },
+  {
+    "name": "depth_raw_db_time",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始入库时间；新版独有，按原文保留"
+  },
+  {
+    "name": "depth_channel_no",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始频道代码；新版独有，按原文保留"
+  },
+  {
+    "name": "depth_security_id_source",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始证券代码源；新版独有，按原文保留"
+  },
+  {
+    "name": "depth_md_stream_id",
+    "data_type": "string",
+    "nullable": true,
+    "description": "depth原始行情类别；新版独有，按原文保留"
   }
 ]

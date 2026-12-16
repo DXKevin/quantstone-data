@@ -1,4 +1,4 @@
-//! 深市旧版：有界外部排序、严格一对一full outer join，原始包只读。
+//! 深市新旧版：有界外部排序、严格一对一full outer join，原始包只读。
 use anyhow::{bail, ensure, Context, Result};
 use arrow_array::{builder::*, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
@@ -45,6 +45,21 @@ fn timestamp(day: NaiveDate, raw: &str, milliseconds: bool) -> Result<Option<i64
         !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()),
         "非法时间 {raw:?}"
     );
+    if raw.len() == 17 {
+        ensure!(
+            raw[..8] == day.format("%Y%m%d").to_string(),
+            "时间日期与交易日不一致"
+        );
+        if raw[8..].bytes().all(|b| b == b'0') {
+            return Ok(Some(
+                day.and_hms_opt(0, 0, 0)
+                    .unwrap()
+                    .and_utc()
+                    .timestamp_millis(),
+            ));
+        }
+        return timestamp(day, &raw[8..], true);
+    }
     let n: u64 = raw.parse()?;
     if milliseconds && n == 0 {
         return Ok(None);
@@ -62,7 +77,7 @@ fn timestamp(day: NaiveDate, raw: &str, milliseconds: bool) -> Result<Option<i64
     Ok(Some(day.and_time(t).and_utc().timestamp_millis()))
 }
 fn schema() -> Arc<Schema> {
-    let fields: Value = serde_json::from_str(include_str!("../../sz-legacy-schema.json")).unwrap();
+    let fields: Value = serde_json::from_str(include_str!("../../sz-depth-schema.json")).unwrap();
     Arc::new(Schema::new(
         fields
             .as_array()
@@ -86,6 +101,17 @@ fn schema() -> Arc<Schema> {
             .collect::<Vec<_>>(),
     ))
 }
+// 原供应商有把整数列序列化为100.000000的情况；禁止浮点中转/截断。
+fn integer(raw: &str) -> Result<i64> {
+    if let Some((whole, fraction)) = raw.split_once('.') {
+        ensure!(
+            !fraction.is_empty() && fraction.bytes().all(|b| b == b'0'),
+            "整数列存在非零小数或非法文本"
+        );
+        return Ok(whole.parse()?);
+    }
+    Ok(raw.parse()?)
+}
 enum Col {
     S(StringBuilder),
     I(Int64Builder),
@@ -108,11 +134,7 @@ impl Col {
         // 空字符串与缺失行不同：队列原本为空时仍保留空字符串。
         match self {
             Self::S(b) => b.append_option(v),
-            Self::I(b) => b.append_option(
-                v.filter(|s| !s.is_empty())
-                    .map(str::parse::<i64>)
-                    .transpose()?,
-            ),
+            Self::I(b) => b.append_option(v.filter(|s| !s.is_empty()).map(integer).transpose()?),
             Self::D(b) => b.append_option(v.map(str::parse::<i32>).transpose()?),
             Self::T(b) => b.append_option(v.map(str::parse::<i64>).transpose()?),
             Self::F(b) => {
@@ -234,6 +256,17 @@ fn archive(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 fn inputs(root: &Path, day: &str, table: &str) -> Result<Vec<PathBuf>> {
+    if day >= "20160509" {
+        let table = if table == "SNAPSHOT" {
+            "hq_snap_spot"
+        } else {
+            "snap_level_spot"
+        };
+        return ["am", "pm"]
+            .iter()
+            .map(|part| archive(root, &format!("{part}_{table}"))?.context("新版缺上/下午包"))
+            .collect();
+    }
     let stem = format!("SZL2_{table}_{day}");
     let whole = archive(root, &stem)?;
     let am = archive(root, &format!("{stem}_AM"))?;
@@ -262,6 +295,8 @@ fn stage(
     let mut input = BufReader::with_capacity(1024 * 1024, p.0.stdout.take().unwrap());
     let mut line = String::new();
     let mut rows = 0u64;
+    let modern = day >= "20160509";
+    let mut width = None;
     let mut selected = [0u64; 2];
     let mut excluded = 0;
     let d = date(day)?;
@@ -274,30 +309,69 @@ fn stage(
         let raw = line.trim_end_matches(['\n', '\r']);
         let c: Vec<_> = raw.split('\t').collect();
         ensure!(
-            c.len() == if side == 0 { 20 } else { 50 },
+            if modern {
+                if side == 0 {
+                    c.len()
+                        == if day < "20170512" {
+                            32
+                        } else if day < "20240104" {
+                            35
+                        } else {
+                            39
+                        }
+                } else {
+                    c.len() == 55
+                }
+            } else {
+                c.len() == if side == 0 { 20 } else { 50 }
+            },
             "{} 行{rows}字段数错误：{}",
             path.display(),
             c.len()
         );
+        ensure!(width.is_none_or(|w| w == c.len()), "单包混合布局");
+        width = Some(c.len());
+        let (code, generated_raw, send_raw) = if modern {
+            (c[6], c[1], c[2])
+        } else {
+            (c[2], c[3], c[1])
+        };
         ensure!(c[0] == day, "交易日期不一致 {} 行{rows}", path.display());
         ensure!(
-            c[2].len() == 6 && c[2].bytes().all(|b| b.is_ascii_digit()),
+            code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
             "证券代码格式异常"
         );
-        let Some(k) = kind(c[2]) else {
+        let Some(k) = kind(code) else {
             excluded += 1;
             continue;
         };
-        timestamp(d, c[1], false)
+        if !modern {
+            ensure!(
+                generated_raw.len() <= 9 && send_raw.len() <= 6,
+                "旧版时间宽度异常"
+            );
+        }
+        if modern {
+            ensure!(
+                generated_raw.len() == 17 && send_raw.len() == 17,
+                "新版时间必须17位"
+            );
+        }
+        timestamp(d, send_raw, false)
             .with_context(|| format!("{} 行{rows}发送时间", path.display()))?;
-        timestamp(d, c[3], true).with_context(|| format!("{} 行{rows}生成时间", path.display()))?;
-        let send: u64 = c[1].parse()?;
-        let generated: u64 = c[3].parse()?;
-        // 固定宽度字典序等同数值序；原始文本仍完整保留在末尾。
+        timestamp(d, generated_raw, true)
+            .with_context(|| format!("{} 行{rows}生成时间", path.display()))?;
+        let send: u64 = send_raw.parse()?;
+        let generated: u64 = generated_raw.parse()?;
+        // 新版按官方代码+OrigTime；旧版必须包含发送时间。固定宽度便于外部排序。
+        let (first, second) = if modern {
+            (generated, 0)
+        } else {
+            (send, generated)
+        };
         writeln!(
             out,
-            "{}\t{send:06}\t{generated:09}\t{side}\t{file_id}\t{rows}\t{raw}",
-            c[2]
+            "{code}\t{first:017}\t{second:017}\t{side}\t{file_id}\t{rows}\t{raw}"
         )?;
         selected[k] += 1;
     }
@@ -314,7 +388,7 @@ fn stage(
         selected[1]
     );
     Ok(
-        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded}),
+        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"width":width}),
     )
 }
 #[derive(Debug)]
@@ -331,7 +405,11 @@ fn staged(raw: &str) -> Result<Row> {
     let side: usize = c[3].parse()?;
     ensure!(side < 2, "临时来源错误");
     ensure!(
-        c.len() == 6 + if side == 0 { 20 } else { 50 },
+        if side == 0 {
+            [26, 38, 41, 45].contains(&c.len())
+        } else {
+            [56, 61].contains(&c.len())
+        },
         "临时字段数错误"
     );
     Ok(Row {
@@ -370,16 +448,27 @@ fn emit(
     } else {
         2
     };
-    let mut v = vec![None; 76];
+    let modern = r.values.len() != 20 && r.values.len() != 50;
+    let mut v = vec![None; outputs[0].cols.len()];
     v[0] = Some(r.key.0.clone());
     v[1] = Some(
         (d - NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
             .num_days()
             .to_string(),
     );
-    v[2] = timestamp(d, &r.values[3], true)?.map(|x| x.to_string());
-    v[3] = timestamp(d, &r.values[1], false)?.map(|x| x.to_string());
-    v[4] = Some("sz_legacy".into());
+    let preferred = sides[0].unwrap_or(r);
+    v[2] =
+        timestamp(d, &preferred.values[if modern { 1 } else { 3 }], true)?.map(|x| x.to_string());
+    v[3] =
+        timestamp(d, &preferred.values[if modern { 2 } else { 1 }], false)?.map(|x| x.to_string());
+    v[4] = Some(if modern { "sz_v5" } else { "sz_legacy" }.into());
+    if modern {
+        if let (Some(a), Some(b)) = (sides[0], sides[1]) {
+            for j in [5, 7, 8] {
+                ensure!(a.values[j] == b.values[j], "关联行频道/代码源/行情类别冲突");
+            }
+        }
+    }
     v[5] = Some(["matched", "base_only", "depth_only"][status].into());
     for (side, row) in sides.iter().enumerate() {
         if let Some(row) = row {
@@ -392,24 +481,76 @@ fn emit(
                     .to_string(),
             );
             v[i + 1] = Some(row.line.to_string());
-            v[i + 2] = Some(row.values[3].clone());
-            v[i + 3] = Some(row.values[1].clone());
+            v[i + 2] = Some(row.values[if modern { 1 } else { 3 }].clone());
+            v[i + 3] = Some(row.values[if modern { 2 } else { 1 }].clone());
+            if modern {
+                for (offset, j) in [3, 4, 5, 7, 8].iter().enumerate() {
+                    v[91 + side * 5 + offset] = Some(row.values[*j].clone());
+                }
+            }
         }
     }
     if let Some(b) = sides[0] {
-        for j in 4..20 {
-            v[BASE + j - 4] = Some(b.values[j].clone());
+        if modern {
+            for (offset, j) in [
+                9,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                31,
+                19,
+                20,
+                usize::MAX,
+                22,
+                23,
+                24,
+                25,
+            ]
+            .iter()
+            .enumerate()
+            {
+                if *j != usize::MAX {
+                    v[BASE + offset] = Some(b.values[*j].clone());
+                }
+            }
+            for (offset, j) in [10, 11, 21, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38]
+                .iter()
+                .enumerate()
+            {
+                if *j < b.values.len() {
+                    v[76 + offset] = Some(b.values[*j].clone());
+                }
+            }
+        } else {
+            for j in 4..20 {
+                v[BASE + j - 4] = Some(b.values[j].clone());
+            }
         }
     }
     if let Some(b) = sides[1] {
-        for i in 0..10 {
-            v[DEPTH + i] = Some(b.values[13 - i].clone()); // 卖价十到一 -> 一到十
-            v[DEPTH + 10 + i] = Some(b.values[24 + i].clone()); // XTP更正：卖量一到十
-            v[DEPTH + 20 + i] = Some(b.values[14 + i].clone());
-            v[DEPTH + 30 + i] = Some(b.values[34 + i].clone());
-        }
-        for i in 0..6 {
-            v[DEPTH + 40 + i] = Some(b.values[44 + i].clone());
+        if modern {
+            for i in 0..10 {
+                for (offset, j) in [(0, 9), (10, 11), (20, 10), (30, 12)] {
+                    v[DEPTH + offset + i] = Some(b.values[j + 4 * i].clone());
+                }
+            }
+            for i in 0..6 {
+                v[DEPTH + 40 + i] = Some(b.values[49 + i].clone());
+            }
+        } else {
+            for i in 0..10 {
+                v[DEPTH + i] = Some(b.values[13 - i].clone()); // 卖价十到一 -> 一到十
+                v[DEPTH + 10 + i] = Some(b.values[24 + i].clone()); // XTP更正：卖量一到十
+                v[DEPTH + 20 + i] = Some(b.values[14 + i].clone());
+                v[DEPTH + 30 + i] = Some(b.values[34 + i].clone());
+            }
+            for i in 0..6 {
+                v[DEPTH + 40 + i] = Some(b.values[44 + i].clone());
+            }
         }
     }
     outputs[k]
@@ -420,7 +561,7 @@ fn emit(
 }
 fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
     let d = date(day)?;
-    ensure!(day < "20160509", "此转换器仅支持20160509前旧版");
+    let modern = day >= "20160509";
     let source = source.canonicalize()?;
     // 先解析既有父目录/符号链接并验证边界，再创建输出目录，避免误写原始目录。
     let root = if root.exists() {
@@ -536,7 +677,7 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"format":"sz_legacy","inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":["symbol","send_time","raw_generated_time_numeric"],"time_semantics":"Asia/Shanghai local wall clock, no timezone; send precision seconds; invalid generated 0 -> null"});
+        let report = json!({"trade_date":day,"source":source,"schema_version":2,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated 0 -> null"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
         fs::rename(&tmp, &target)?;
@@ -565,6 +706,8 @@ mod tests {
         assert_eq!(timestamp(d, "0", true).unwrap(), None);
         assert!(timestamp(d, "126000", false).is_err());
         assert!(timestamp(d, "-1", true).is_err());
+        assert!(timestamp(d, "20140102000000000", true).unwrap().is_some());
+        assert!(timestamp(d, "20140103093000000", true).is_err());
         assert_eq!(
             timestamp(d, "92500500", true).unwrap().unwrap()
                 - timestamp(d, "92500", false).unwrap().unwrap(),
@@ -572,8 +715,26 @@ mod tests {
         );
     }
     #[test]
+    fn exact_integer_text() {
+        assert_eq!(
+            integer("9007199254740993.000000").unwrap(),
+            9007199254740993
+        );
+        assert_eq!(integer("-2.00").unwrap(), -2);
+        for s in [
+            "1.1",
+            "1.000001",
+            "1.",
+            "1.0.0",
+            "NaN",
+            "9223372036854775808.0",
+        ] {
+            assert!(integer(s).is_err(), "{s}");
+        }
+    }
+    #[test]
     fn layout() {
-        assert_eq!(schema().fields().len(), 76);
+        assert_eq!(schema().fields().len(), 101);
         assert_eq!(schema().field(DEPTH).name(), "offer_price_1");
         assert_eq!(kind("159902"), Some(1));
         assert_eq!(kind("200001"), None);

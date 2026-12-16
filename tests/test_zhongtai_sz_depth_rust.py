@@ -58,7 +58,7 @@ def test_full_outer_mapping_sort_provenance_and_no_lookahead(tmp_path):
     assert r.returncode == 0, r.stderr
     stock = pq.read_table(output / DAY / "l2_depth_stock.parquet")
     etf = pq.read_table(output / DAY / "l2_depth_etf.parquet")
-    assert stock.num_columns == 76
+    assert stock.num_columns == 101
     rows = stock.to_pylist()
     assert [x["symbol"] for x in rows] == ["000001", "000001", "000002", "000002", "000003"]
     assert [x["match_status"] for x in rows] == [
@@ -148,3 +148,95 @@ def test_output_inside_source_is_rejected_without_writing(tmp_path):
     target = source / "output"
     assert run(source, target).returncode != 0
     assert not target.exists()
+
+
+def modern_row(day, side, width=39, code='000001', clock='093000123'):
+    common = [day, day + clock, day + '093001456', day + '093001789',
+              day + '170000001', '1011', code, '102', '010']
+    if side == 'base':
+        payload = ['10', '1', '2', '11', '12', '9', '11.5', '2', '100', '1150',
+                   '20', '21', 'O0', '200.000000', '11.6', '300.000000', '11.4', '1.2', '1.3',
+                   '0.1', '12.1', '9.9', '0.000000', '11.1', '0.1', '11', '0.25', '2',
+                   '0.75', '3']
+        return (common + payload)[:width]
+    return common + [str(v) for i in range(10)
+                     for v in (11 + i, 10 - i / 10, 100 + i, 200 + i)] + [
+                         '2', '2', '90|110', '1', '1', '100']
+
+
+def modern_pack(source, part, side, rows):
+    table = 'hq_snap_spot' if side == 'base' else 'snap_level_spot'
+    text = source / f'{part}_{table}.txt'
+    text.write_text('\n'.join('\t'.join(r) for r in rows) + '\n')
+    subprocess.run(['7z', 'a', '-pcninfo', str(text.with_suffix('.7z')), str(text)],
+                   check=True, capture_output=True)
+
+
+@pytest.mark.parametrize('day,width', [('20160509', 32), ('20240102', 35), ('20260105', 39)])
+def test_modern_layouts_share_legacy_schema_and_preserve_all_fields(tmp_path, day, width):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500123'), ('pm', '145900321')]:
+        b = modern_row(day, 'base', width, clock=clock)
+        d = modern_row(day, 'depth', clock=clock)
+        # 官方PK不含发送时间；不同发送/入库时间各自保留，不拆成未匹配两行。
+        d[2] = day + '093002456'
+        d[4] = day + '170000002'
+        modern_pack(source, part, 'base', [b, modern_row(day, 'base', width, '159902', clock)])
+        modern_pack(source, part, 'depth',
+                    [d, modern_row(day, 'depth', code='000003', clock=clock)])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    table = pq.read_table(output / day / 'l2_depth_stock.parquet')
+    assert len(table.schema) == 101
+    rows = table.to_pylist()
+    assert [x['symbol'] for x in rows] == ['000001', '000001', '000003', '000003']
+    matched = rows[0]
+    assert str(matched['generated_time']) == f'{day[:4]}-{day[4:6]}-{day[6:]} 09:15:00.123000'
+    assert matched['source_format'] == 'sz_v5'
+    assert matched['trading_phase_code'] == 'O0'
+    assert matched['end_of_day_marker'] is None
+    assert matched['base_raw_db_time'] != matched['depth_raw_db_time']
+    assert matched['base_raw_send_time'] != matched['depth_raw_send_time']
+    assert matched['offer_price_1'] == 11 and matched['offer_price_10'] == 20
+    assert matched['offer_qty_1'] == 100 and matched['offer_qty_10'] == 109
+    assert matched['bid_price_1'] == 10 and matched['bid_qty_10'] == 209
+    assert matched['pre_nav'] == 1.2 and matched['total_long_position'] == 0
+    assert matched['vwap'] == (11.1 if width >= 35 else None)
+    assert matched['xwsize'] == (0.25 if width == 39 else None)
+    assert matched['xxnum'] == (3 if width == 39 else None)
+    assert rows[2]['match_status'] == 'depth_only' and rows[2]['pre_nav'] is None
+    subprocess.run([sys.executable, str(ROOT / 'scripts/verify_zhongtai_sz_depth.py'),
+                    str(output / day), str(source), '--report', str(tmp_path / 'audit.json')],
+                   check=True, capture_output=True)
+
+
+@pytest.mark.parametrize('problem', [
+    'duplicate_orig', 'wrong_date', 'bad_width', 'metadata_conflict', 'fractional_quantity',
+])
+def test_modern_unsafe_join_or_layout_fails(tmp_path, problem):
+    day = '20260105'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500123'), ('pm', '145900321')]:
+        b = modern_row(day, 'base', clock=clock)
+        d = modern_row(day, 'depth', clock=clock)
+        rows = [b]
+        if problem == 'duplicate_orig':
+            other = b.copy()
+            other[2] = day + '093005000'
+            rows.append(other)
+        elif problem == 'wrong_date':
+            b[1] = '20260106' + clock
+        elif problem == 'bad_width':
+            b.pop()
+        elif problem == 'fractional_quantity':
+            b[22] = '100.000001'
+        else:
+            d[5] = '9999'
+        modern_pack(source, part, 'base', rows)
+        modern_pack(source, part, 'depth', [d])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode != 0 and not (output / day).exists()
