@@ -15,7 +15,9 @@ tools/zhongtai-l2-converter/target/release/zhongtai-l2-converter \
 ```
 
 输出 `YYYYMMDD/l2_depth_stock.parquet` 与 `l2_depth_etf.parquet`，209 列契约。
-支持 Snapshot v1（194列）、v2（201列）及早期 Auction（6列）。
+支持 Snapshot v1（194列）、v2（通常201列）及早期 Auction（6列）。
+2021-04-26至2021-11-30的v2文件仍为194列，按已确认日期窗口识别；尾7字段填null，
+source_version仍保留v2。2021-12-01起v2要求201列；每行严格校验，不接受混合布局或任意截断。
 旧版缺失字段写 null；原始零值、负值、状态保持不变。按源顺序编号，股票、ETF各自计数。
 证券分类按沪市代码前缀，排除 519 开放式基金申赎代码；样本代码与 ETF 名录交叉复核。
 买卖成交最大等待时间使用字符串，完整保留早期超出 int64 的 18446744073709551615；

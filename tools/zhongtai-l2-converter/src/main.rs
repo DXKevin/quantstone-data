@@ -160,6 +160,21 @@ impl Drop for Process {
         let _ = self.0.wait();
     }
 }
+// HEAD版本并不等于快照布局版本：v2文件在2021-12-01之前仍使用194列。
+fn snapshot_width(version: &str, date: &str) -> Result<usize> {
+    let day = NaiveDate::parse_from_str(date, "%Y%m%d")?;
+    match version {
+        "v1" => Ok(194),
+        "v2" if day >= NaiveDate::from_ymd_opt(2021, 4, 26).unwrap()
+            && day < NaiveDate::from_ymd_opt(2021, 12, 1).unwrap() =>
+        {
+            Ok(194)
+        }
+        "v2" => Ok(201),
+        _ => bail!("不支持版本 {version}"),
+    }
+}
+
 fn read_archive(path: &Path, auction: bool, date: &str, outputs: &mut [Output]) -> Result<()> {
     let mut child = Process(
         Command::new("7z")
@@ -182,11 +197,7 @@ fn read_archive(path: &Path, auction: bool, date: &str, outputs: &mut [Output]) 
     let width = if auction {
         6
     } else {
-        match version {
-            "v1" => 194,
-            "v2" => 201,
-            _ => bail!("不支持版本 {version}"),
-        }
+        snapshot_width(version, date)?
     };
     let day = NaiveDate::parse_from_str(date, "%Y%m%d")?;
     let days = (day - NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
@@ -311,5 +322,90 @@ mod tests {
     fn invalid_number_rejected() {
         assert!(Col::I(Int64Builder::new()).push(Some("1.2")).is_err());
         assert!(Col::F(Float64Builder::new()).push(Some("NaN")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use arrow_array::{Array, StringArray};
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    fn check(version: &str, date: &str, widths: &[usize], succeeds: bool) {
+        let root = std::env::temp_dir().join(format!(
+            "sh-layout-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        let mut contents = format!("HEAD:{version},fixture\n");
+        for width in widths {
+            let mut row = vec!["0".to_string(); *width];
+            row[0] = "600000".into();
+            row[1] = format!("{date}093000");
+            contents.push_str(&row.join(","));
+            contents.push('\n');
+        }
+        fs::write(root.join("Snapshot.csv"), contents).unwrap();
+        assert!(Command::new("7z")
+            .current_dir(&root)
+            .args(["a", "Snapshot.7z", "Snapshot.csv"])
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success());
+        let output = root.join("stock.parquet");
+        let mut outputs = vec![
+            Output::new(&output, schema()).unwrap(),
+            Output::new(&root.join("etf.parquet"), schema()).unwrap(),
+        ];
+        let result = read_archive(&root.join("Snapshot.7z"), false, date, &mut outputs);
+        assert_eq!(
+            result.is_ok(),
+            succeeds,
+            "{version}/{date}/{widths:?}: {result:?}"
+        );
+        for out in outputs {
+            out.close().unwrap();
+        }
+        if succeeds {
+            let mut reader = ParquetRecordBatchReaderBuilder::try_new(File::open(output).unwrap())
+                .unwrap()
+                .build()
+                .unwrap();
+            let batch = reader.next().unwrap().unwrap();
+            assert_eq!(batch.num_rows(), widths.len());
+            assert_eq!(batch.num_columns(), 209);
+            for index in 195..202 {
+                assert_eq!(batch.column(index).is_null(0), widths[0] == 194);
+            }
+            let versions = batch
+                .column(203)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert_eq!(versions.value(0), version);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn supported_layouts_preserve_version_and_null_tail() {
+        check("v1", "20210423", &[194], true);
+        check("v2", "20210426", &[194, 194], true);
+        check("v2", "20211130", &[194], true);
+        check("v2", "20211201", &[201], true);
+    }
+
+    #[test]
+    fn wrong_date_unknown_width_and_mixed_layout_are_rejected() {
+        check("v2", "20210425", &[194], false);
+        check("v2", "20211201", &[194], false);
+        check("v2", "20210426", &[193], false);
+        check("v2", "20210426", &[194, 201], false);
+        check("v3", "20210426", &[194], false);
     }
 }
