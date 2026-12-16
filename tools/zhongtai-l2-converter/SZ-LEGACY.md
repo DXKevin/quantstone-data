@@ -100,3 +100,27 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
 已验证的101列样本可用`scripts/upgrade_zhongtai_sz_depth_sample.py 源文件 新文件`无损升级，
 保留源文件，拒绝覆盖目标；只调整时间物理单位并追加record_no，写完逐批比较所有原列。
 升级产物仍须通过正式扫描审核，不允许直接移动到datasets绕过Catalog。
+
+## 全历史批处理
+
+`quantstone_data.converters.zhongtai_sz_history`复用沪市批次的有界投递、STOP、Catalog跳过、
+任务认领及按月串行审核发布机制，独立调用深市Rust程序，不启动第二个Web worker。
+支持YYYY/MM/DD、YYYY/MMDD、YYYY/YYYYMMDD三种原始路径。重复日期默认拒绝；
+显式`--duplicate-source first`选择第一个source，inventory.json保留选定及备用路径，
+不自动声称两份原始文件内容相同。失败日期保留.partial与日志，不自动换源或绕过CRC。
+
+```bash
+.venv/bin/python -m quantstone_data.converters.zhongtai_sz_history \
+  --source /mnt/ntfs_ssd/SZL2 --source /mnt/ntfs_hdd/SZL2 --duplicate-source first \
+  --data-root /home/hhd_data/quantstone-data \
+  --work-root /home/hhd_data/quantstone-data/imports/zhongtai_sz_depth_history \
+  --converter /home/quantadmin/project/quantstone-data/tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
+  --workers 4 --min-free-gib 300 --run
+```
+
+不带`--run`只盘点；范围可用`--start/--end`限制。默认workers=1；本机初始采用4，未声称最优。
+STOP文件放在work-root，等待所有在途日期/已提交导入安全结束；恢复时移走STOP并使用原路径、
+API与来源优先顺序。workers允许调整。不要强杀Rust，也不要删除原始压缩包或失败现场。
+成功转换报告持久化到reports/YYYYMMDD.json；102列、版本3、报告日期/行数验证后才拆分品种，
+正式导入仍需逐批审核全部文件。月底后管理界面可见股票/ETF两个目录导入任务。
+全历史范围以原始目录清单为准，最终报告缺口，不保证原始目录本身覆盖所有交易日。

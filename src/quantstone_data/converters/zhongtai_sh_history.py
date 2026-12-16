@@ -70,6 +70,20 @@ class API:
 
 
 class Batch:
+    scanner_key = "zhongtai_l2_sh"
+
+    def dataset_id(self, kind: str) -> str:
+        return dataset_id(kind)
+
+    def converter_command(self, source, converted):
+        return [str(self.args.converter), str(source), str(converted)]
+
+    def validate_completed(self, completed, day):
+        pass
+
+    def finish_completed(self, completed, day):
+        completed.rmdir()
+
     def __init__(self, args, api=None):
         self.args = args
         self.state_lock = threading.RLock()
@@ -106,7 +120,7 @@ class Batch:
             raise InterruptedError("发现 STOP，已在安全边界暂停")
 
     def published(self, kind: str) -> set[str]:
-        entries = self.api.call(f"/catalog/partitions?dataset_id={dataset_id(kind)}")
+        entries = self.api.call(f"/catalog/partitions?dataset_id={self.dataset_id(kind)}")
         for entry in entries:
             path = (self.args.data_root / entry["file_path"]).resolve()
             if not path.is_relative_to(self.args.data_root.resolve()) or not path.is_file():
@@ -136,13 +150,14 @@ class Batch:
             logs.mkdir(exist_ok=True)
             with (logs / f"{day}.log").open("a") as stream:
                 result = subprocess.run(
-                    [str(self.args.converter), str(source), str(converted)],
+                    self.converter_command(source, converted),
                     stdout=stream, stderr=subprocess.STDOUT, check=False,
                 )
             if result.returncode:
                 if result.returncode < 0:
                     raise RuntimeError(f"转换进程被信号终止：{result.returncode}")
                 raise ValueError(f"转换失败（退出码{result.returncode}），见 logs/{day}.log")
+        self.validate_completed(completed, day)
         for kind in KINDS:
             output = completed / files[kind].name
             if not output.exists():
@@ -157,7 +172,7 @@ class Batch:
             if target.exists():
                 raise ValueError(f"拒绝覆盖已有输出：{target}")
             output.rename(target)
-        completed.rmdir()
+        self.finish_completed(completed, day)
         self.save("converted", current_date=iso(day))
 
     def wait_job(self, job: dict, *, execute: bool) -> dict:
@@ -188,7 +203,7 @@ class Batch:
     def recover_jobs(self, month: str, kind: str):
         root = str(self.root / month / kind)
         # POST 成功但客户端没保存 ID 时，仍能通过唯一批次目录找回任务。
-        jobs = self.api.call(f"/import-jobs?dataset_id={dataset_id(kind)}&limit=500")
+        jobs = self.api.call(f"/import-jobs?dataset_id={self.dataset_id(kind)}&limit=500")
         for job in reversed(jobs):
             if job["parameters"].get("source_root") != root:
                 continue
@@ -219,7 +234,7 @@ class Batch:
             return
         self.check_stop()
         job = self.api.call("/import-jobs", {
-            "dataset_id": dataset_id(kind), "scanner_key": "zhongtai_l2_sh",
+            "dataset_id": self.dataset_id(kind), "scanner_key": self.scanner_key,
             "operation": f"import_{kind}_depth", "purpose": "repair",
             "source_root": str(root), "transfer_mode": "move",
             "start_date": iso(dates[0]), "end_date": iso(dates[-1]),
