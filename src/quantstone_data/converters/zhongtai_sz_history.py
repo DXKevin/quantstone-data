@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -266,6 +267,13 @@ class ShenzhenBatch(Batch):
         # 全日期共用动态worker池，不在月底停下来等待审核。
         self.prepare_month(days, published)
         self.check_stop()
+        ready = getattr(self.args, 'review_ready_file', None)
+        if ready and not ready.is_file():
+            self.save('waiting_reviewer', phase='waiting_review', review_ready_file=str(ready))
+            while not ready.is_file():
+                self.check_stop()
+                time.sleep(self.args.poll_seconds)
+        self.check_stop()
         self.save('conversion_finished', phase='review')
         for month in months:
             self.check_stop()
@@ -404,8 +412,12 @@ def main():
     parser.add_argument('--poll-seconds', type=float, default=5)
     parser.add_argument('--defer-review', action='store_true',
                         help='先转换全部日期并校验暂存到HDD，再按月审核入库；释放已校验的NVMe副本')
+    parser.add_argument('--review-ready-file', type=Path,
+                        help='与defer-review配合：转换结束后等部署就绪标记，再启动审核')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
+    if args.review_ready_file and not args.defer_review:
+        parser.error("review-ready-file必须与defer-review一起使用")
     args.sources = [p.resolve() for p in args.source]
     args.source = args.sources[0]  # 与通用批次状态配置兼容；完整来源另存sources。
     for key in ('data_root', 'work_root', 'converter'):

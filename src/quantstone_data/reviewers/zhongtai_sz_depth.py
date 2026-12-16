@@ -20,9 +20,17 @@ def _time(raw, day, modern, generated):
     pattern = r"^[0-9]{17}$" if modern else (r"^[0-9]{1,10}$" if generated
                                                        else r"^[0-9]{1,6}$")
     _all(pc.match_substring_regex(raw, pattern), "原始时间格式错误")
+    epoch = (day - date(1970, 1, 1)).days * 86400000
     n = raw.cast(pa.int64())
     if modern:
-        _all(pc.equal(pc.divide(n, 1000000000), int(day.strftime("%Y%m%d"))), "原始时间日期错误")
+        if generated:
+            _all(pc.equal(pc.divide(n, 1000000000), int(day.strftime("%Y%m%d"))),
+                 "原始时间日期错误")
+        else:
+            dates = pc.utf8_slice_codeunits(raw, 0, 8)
+            for value in pc.unique(dates).to_pylist():
+                date.fromisoformat(value)  # 日历合法性，不能将2月30日等归一化。
+            epoch = pc.strptime(dates, format="%Y%m%d", unit="ms").cast(pa.int64())
         n = pc.subtract(n, pc.multiply(pc.divide(n, 1000000000), 1000000000))
     elif not generated:
         n = pc.multiply(n, 1000)
@@ -33,7 +41,6 @@ def _time(raw, day, modern, generated):
                     pc.and_(pc.less(m, 60), pc.less(sec_ms, 60000)))
     if modern or not generated:
         _all(valid, "原始时间时分秒错误")
-    epoch = (day - date(1970, 1, 1)).days * 86400000
     result = pc.add(epoch, pc.add(pc.multiply(h, 3600000), pc.add(pc.multiply(m, 60000), sec_ms)))
     result = pc.multiply(result, 1000).cast(pa.timestamp("us"))
     if generated and not modern:
@@ -45,6 +52,8 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
     count = 0
     invalid_count = 0
     invalid_examples = []
+    cross_day_count = 0
+    cross_day_examples = []
     try:
         reader = pq.ParquetFile(context.artifact_path)
         count = reader.metadata.num_rows
@@ -133,6 +142,19 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                 target = _time(raw, day, modern, generated)
                 if not a[name].equals(target):
                     raise ValueError(f"标准时间与原始时间不一致：{name}")
+            if modern:
+                cross_day = pc.or_(
+                    pc.fill_null(pc.not_equal(
+                        pc.utf8_slice_codeunits(a["base_raw_send_time"], 0, 8),
+                                              day.strftime("%Y%m%d")), False),
+                    pc.fill_null(pc.not_equal(
+                        pc.utf8_slice_codeunits(a["depth_raw_send_time"], 0, 8),
+                                              day.strftime("%Y%m%d")), False))
+                cross_day_count += pc.sum(cross_day.cast(pa.int64())).as_py() or 0
+                if len(cross_day_examples) < 10:
+                    rows = batch.select(["symbol", "base_raw_send_time", "depth_raw_send_time"])
+                    cross_day_examples.extend(rows.filter(cross_day).slice(
+                        0, 10 - len(cross_day_examples)).to_pylist())
             if not modern:
                 invalid = pc.and_(pc.is_null(a["generated_time"]),
                                   pc.not_equal(raw_gen.cast(pa.int64()), 0))
@@ -165,6 +187,11 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                                 "标准生成时间记为null；"
                                 "关联仍使用原始完整键。",
                      "examples": invalid_examples},) if invalid_count else ()
+        if cross_day_count:
+            warnings += ({"rule": "cross_day_send_time", "count": cross_day_count,
+                          "message": f"{cross_day_count}行发送日期与交易日不同，完整保留原始日期；"
+                                     "归属和关联仍以交易日及生成时间为准。",
+                          "examples": cross_day_examples},)
         return ReviewReport(dataset_id, True, count, (), warnings)
     except (ValueError, OSError, pa.ArrowException) as exc:
         return ReviewReport(dataset_id, False, count, ({"rule": "sz_depth", "message": str(exc)},))

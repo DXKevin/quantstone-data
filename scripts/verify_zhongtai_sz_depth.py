@@ -86,7 +86,13 @@ def verify(root, source):
             raw_gen = raw_gen.cast(pa.int64()).to_numpy(zero_copy_only=False)
             raw_send = pc.coalesce(a['base_raw_send_time'], a['depth_raw_send_time'])
             raw_send = raw_send.cast(pa.int64()).to_numpy(zero_copy_only=False)
-            expected_send = epoch + milliseconds(
+            send_epoch = epoch
+            if modern:
+                dates = raw_send // 1000000000
+                epochs = {v: (date.fromisoformat(str(v)) - date(1970, 1, 1)).days * 86400000
+                          for v in np.unique(dates)}
+                send_epoch = np.array([epochs[v] for v in dates], dtype=np.int64)
+            expected_send = send_epoch + milliseconds(
                 raw_send % 1000000000 if modern else raw_send * 1000)
             assert np.array_equal(sends, expected_send)
             valid_gen = pc.invert(pc.is_null(a['generated_time'])).to_numpy(zero_copy_only=False)
@@ -101,7 +107,6 @@ def verify(root, source):
             assert np.array_equal(actual_gen[valid_gen], expected_gen[valid_gen])
             if modern:
                 assert np.all(raw_gen // 1000000000 == int(review['trade_date']))
-                assert np.all(raw_send // 1000000000 == int(review['trade_date']))
                 sends = actual_gen  # 新版按生成时间排序；两侧发送时间可不同
             # 严格递增，包含批次边界，排除重复键与关联膨胀。
             if len(code_nums):
@@ -179,6 +184,9 @@ def verify(root, source):
                     continue
                 side, values = wanted[line_no]
                 cols = raw.decode().rstrip('\r\n').split('\t')
+                if not modern and side == 'depth' and len(cols) == 49:
+                    assert cols[47:49] == ['0', '0']
+                    cols.append('')
                 if modern:
                     assert cols[0] == review['trade_date'] and cols[6] == values['symbol']
                     assert cols[1:3] == [values[side + '_raw_generated_time'],

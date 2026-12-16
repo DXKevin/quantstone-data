@@ -426,3 +426,89 @@ def test_invalid_generated_key_duplicates_still_rejected(tmp_path):
     pack(source, 'SNAPSHOTDW', [depth(generated='100461218')])
     result = run(source, tmp_path / 'out')
     assert result.returncode != 0 and '重复关联键' in result.stderr
+
+
+def test_modern_cross_day_send_preserves_dates_and_warns(tmp_path):
+    from datetime import datetime
+
+    day = '20260105'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500123'), ('pm', '145900321')]:
+        b = modern_row(day, 'base', clock=clock)
+        d = modern_row(day, 'depth', clock=clock)
+        b[2] = '20260106000000000'  # 跨日午夜仍是有效时间。
+        d[2] = '20260107093000001'
+        modern_pack(source, part, 'base', [b])
+        modern_pack(source, part, 'depth', [d])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    path = output / day / 'l2_depth_stock.parquet'
+    table = pq.read_table(path)
+    rows = table.to_pylist()
+    assert all(r['send_time'] == datetime(2026, 1, 6) for r in rows)
+    assert all(r['depth_raw_send_time'] == '20260107093000001' for r in rows)
+    assert all(r['match_status'] == 'matched' for r in rows)
+    review = review_output(path, day)
+    assert review.passed and review.warnings[0]['count'] == 2
+    assert review.warnings[0]['rule'] == 'cross_day_send_time'
+    subprocess.run([sys.executable, str(ROOT / 'scripts/verify_zhongtai_sz_depth.py'),
+                    str(output / day), str(source), '--report', str(tmp_path / 'audit.json')],
+                   check=True, capture_output=True)
+    # 把跨日发送时间强改回交易日应被审核器拒绝。
+    import pyarrow as pa
+    rows[0]['send_time'] = datetime(2026, 1, 5)
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path)
+    assert not review_output(path, day).passed
+
+
+@pytest.mark.parametrize('send', ['20260230093000000', '20260106246000000',
+                                   '20260106093000xxx', '0'])
+def test_modern_invalid_send_still_rejected(tmp_path, send):
+    day = '20260105'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part in ['am', 'pm']:
+        b = modern_row(day, 'base')
+        b[2] = send
+        modern_pack(source, part, 'base', [b])
+        modern_pack(source, part, 'depth', [modern_row(day, 'depth')])
+    out = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(out)], capture_output=True, text=True)
+    assert r.returncode != 0 and not (out / day).exists()
+
+
+def test_legacy_missing_empty_tail_is_restored_and_reported(tmp_path):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(), base('000002')])
+    d = depth()
+    d[-3:] = ['0', '0', '']
+    pack(source, 'SNAPSHOTDW', [d[:-1], depth('000002')])
+    out = tmp_path / 'out'
+    result = run(source, out)
+    assert result.returncode == 0, result.stderr
+    path = out / DAY / 'l2_depth_stock.parquet'
+    rows = pq.read_table(path).to_pylist()
+    assert len(rows) == 2 and rows[0]['offer_order_queue_1'] == ''
+    assert rows[0]['bid_order_queue_1'] == '90|110'
+    assert rows[0]['offer_num_orders_1'] == rows[0]['offer_shown_orders_1'] == 0
+    assert review_output(path, DAY).passed
+    report = json.loads((out / DAY / 'review.json').read_text())
+    assert report['inputs'][1]['padded_empty_offer_queue'] == [1, 0]
+    subprocess.run([sys.executable, str(ROOT / 'scripts/verify_zhongtai_sz_depth.py'),
+                    str(out / DAY), str(source), '--report', str(tmp_path / 'audit.json')],
+                   check=True, capture_output=True)
+
+
+@pytest.mark.parametrize('tail', [['1', '0'], ['0', '1'], ['0']])
+def test_other_missing_legacy_fields_still_rejected(tmp_path, tail):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base()])
+    d = depth()[:47] + tail
+    pack(source, 'SNAPSHOTDW', [d])
+    out = tmp_path / 'out'
+    assert run(source, out).returncode != 0
+    assert not (out / DAY).exists()

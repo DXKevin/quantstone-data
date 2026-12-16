@@ -87,6 +87,16 @@ fn generated_timestamp(day: NaiveDate, raw: &str, modern: bool) -> Result<Option
     );
     Ok(timestamp(day, raw, true).ok().flatten())
 }
+fn send_timestamp(day: NaiveDate, raw: &str, modern: bool) -> Result<Option<i64>> {
+    if !modern {
+        return timestamp(day, raw, false);
+    }
+    ensure!(
+        raw.len() == 17 && raw.bytes().all(|b| b.is_ascii_digit()),
+        "新版发送时间必须17位数字"
+    );
+    timestamp(date(&raw[..8])?, raw, false)
+}
 fn schema() -> Arc<Schema> {
     let fields: Value = serde_json::from_str(include_str!(
         "../../../../src/quantstone_data/converters/zhongtai_sz_depth_schema.json"
@@ -314,6 +324,8 @@ fn stage(
     let mut selected = [0u64; 2];
     let mut excluded = 0;
     let mut invalid_generated = [0u64; 2];
+    let mut cross_day_send = [0u64; 2];
+    let mut padded_empty_queue = [0u64; 2];
     let mut invalid_examples = Vec::new();
     let d = date(day)?;
     loop {
@@ -323,7 +335,11 @@ fn stage(
         }
         rows += 1;
         let raw = line.trim_end_matches(['\n', '\r']);
-        let c: Vec<_> = raw.split('\t').collect();
+        let mut c: Vec<_> = raw.split('\t').collect();
+        let padded = !modern && side == 1 && c.len() == 49 && c[47] == "0" && c[48] == "0";
+        if padded {
+            c.push("");
+        }
         ensure!(
             if modern {
                 if side == 0 {
@@ -373,7 +389,7 @@ fn stage(
                 "新版时间必须17位"
             );
         }
-        timestamp(d, send_raw, false)
+        send_timestamp(d, send_raw, modern)
             .with_context(|| format!("{} 行{rows}发送时间", path.display()))?;
         let parsed_generated = generated_timestamp(d, generated_raw, modern)
             .with_context(|| format!("{} 行{rows}生成时间", path.display()))?;
@@ -383,6 +399,12 @@ fn stage(
                 invalid_examples.push(json!({"row":rows,"symbol":code,"raw":generated_raw}));
             }
         }
+        if modern && &send_raw[..8] != day {
+            cross_day_send[k] += 1;
+        }
+        if padded {
+            padded_empty_queue[k] += 1;
+        }
         let send: u64 = send_raw.parse()?;
         let generated: u64 = generated_raw.parse()?;
         // 新版按官方代码+OrigTime；旧版必须包含发送时间。固定宽度便于外部排序。
@@ -390,6 +412,13 @@ fn stage(
             (generated, 0)
         } else {
             (send, generated)
+        };
+        let normalized;
+        let raw = if padded {
+            normalized = format!("{raw}\t");
+            &normalized
+        } else {
+            raw
         };
         writeln!(
             out,
@@ -410,7 +439,7 @@ fn stage(
         selected[1]
     );
     Ok(
-        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"width":width,"invalid_generated_time":invalid_generated,"invalid_generated_examples":invalid_examples}),
+        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"width":width,"invalid_generated_time":invalid_generated,"invalid_generated_examples":invalid_examples,"cross_day_send_time":cross_day_send,"padded_empty_offer_queue":padded_empty_queue}),
     )
 }
 #[derive(Debug)]
@@ -481,7 +510,7 @@ fn emit(
     let preferred = sides[0].unwrap_or(r);
     v[2] = generated_timestamp(d, &preferred.values[if modern { 1 } else { 3 }], modern)?
         .map(|x| (x * 1000).to_string());
-    v[3] = timestamp(d, &preferred.values[if modern { 2 } else { 1 }], false)?
+    v[3] = send_timestamp(d, &preferred.values[if modern { 2 } else { 1 }], modern)?
         .map(|x| (x * 1000).to_string());
     v[4] = Some(if modern { "sz_v5" } else { "sz_legacy" }.into());
     if modern {
@@ -700,7 +729,7 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved"});
+        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
         fs::rename(&tmp, &target)?;

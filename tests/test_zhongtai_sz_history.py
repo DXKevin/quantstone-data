@@ -379,3 +379,32 @@ def test_deferred_switch_with_one_side_already_published(tmp_path):
     assert not source.exists()
     assert final.is_file()
     assert (obj.root / '201401/etf/20140103/l2_depth_etf.parquet').is_file()
+
+
+@pytest.mark.parametrize('stop', [False, True])
+def test_deferred_waits_for_reviewer_deployment(tmp_path, monkeypatch, stop):
+    obj = batch(tmp_path)
+    obj.args.defer_review = True
+    obj.args.review_ready_file = tmp_path / 'READY'
+    monkeypatch.setattr(obj, 'recover_jobs', lambda *a: None)
+    monkeypatch.setattr(obj, 'published', lambda k: set())
+    monkeypatch.setattr(obj, 'prepare_month', lambda *a: None)
+    imported = []
+    monkeypatch.setattr(obj, 'import_month', lambda *a: imported.append(a))
+
+    def tick(seconds):
+        assert not imported
+        assert obj.state['phase'] == 'waiting_review'
+        if stop:
+            (obj.root / 'STOP').touch()
+        else:
+            obj.args.review_ready_file.touch()
+
+    monkeypatch.setattr('quantstone_data.converters.zhongtai_sz_history.time.sleep', tick)
+    if stop:
+        with pytest.raises(InterruptedError):
+            obj.run([SourceDay(obj.args.source, '20140103')])
+        assert not imported
+    else:
+        obj.run([SourceDay(obj.args.source, '20140103')])
+        assert len(imported) == 2
