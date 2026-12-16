@@ -115,7 +115,7 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
   --data-root /home/hhd_data/quantstone-data \
   --work-root /home/hhd_data/quantstone-data/imports/zhongtai_sz_depth_history \
   --converter /home/quantadmin/project/quantstone-data/tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
-  --scratch-root /home/quantadmin/quantstone-cache/zhongtai_sz_depth_history \
+  --scratch-root /home/quantadmin/project/quantstone-data/var/cache/zhongtai_sz_depth_history \
   --scratch-min-free-gib 200 --scratch-day-reserve-gib 64 \
   --workers 10 --min-free-gib 300 --run
 ```
@@ -165,5 +165,5 @@ invalid_generated_examples最多10条来源行号/代码/原值。这里不包�
 这只改变无法解析的标准时间表示，不改变102列Schema、原始价格/数量或关联语义。
 
 临时盘必须用 `findmnt` / `lsblk` 核对实际设备。服务器 `/mnt/ntfs_ssd` 实际是 USB 机械硬盘；
-2026-12-16 已授权改用 `/home/quantadmin/quantstone-cache/zhongtai_sz_depth_history`（NVMe）。
+2026-12-16 已授权改用 `/home/quantadmin/project/quantstone-data/var/cache/zhongtai_sz_depth_history`（NVMe）。
 变更已有批次 scratch-root 必须先停服务、备份状态、核查待发布成品并保留中断现场，不能直接改参数。

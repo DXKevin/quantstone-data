@@ -12,7 +12,7 @@
   Web任务并重启加载审核器；替换Rust二进制用原子重命名，不覆盖正在运行的inode。
 - 更正此前磁盘判断：sdd是TOSHIBA MQ04UBD200 USB机械硬盘（ROTA=1），
   /mnt/ntfs_ssd只是目录名，之前称SSD不准确。真正NVMe为Predator SSD GM9，
-  /home余约2.7TiB。用户已批准并完成临时目录迁移到/home/quantadmin/quantstone-cache/zhongtai_sz_depth_history。
+  /home余约2.7TiB。用户已批准并完成临时目录迁移到/home/quantadmin/project/quantstone-data/var/cache/zhongtai_sz_depth_history。
 - 新规则真实20140324验证在/tmp/sz-time-validation-20261216（NVMe）完成转换，
   输出股票7939845、ETF182700行；原输入ETF异常40/25行，完整关联后为40行。
   单独慢盘验证及正式旧批次已终止，现场保留。
@@ -22,13 +22,16 @@
   股票行数7996378/8009491/7939845，ETF行数184320/184356/182700；ETF异常提示53/21/40行。
   三天尚未正式入库，不要把离线审核通过误报为已发布。
 - 用户明确选择等待2项运行、5项排队ETF任务完成后再重启。已启动一次性用户服务
-  quantstone-sz-resume-after-idle.service，invocation=bf1eb55c1c924108bbc7f7399f310fef。
+  quantstone-sz-resume-after-idle.service，invocation=7ecb97e0d53f4e0190b08cb2aa20e4d8。
   脚本maintenance/sz-time-repair-20261216/resume_sz_after_idle.py每30秒检查所有活动在线任务；
   空闲再次确认后核对部署文件摘要、重启Web、健康检查，再移除STOP并恢复原历史服务10worker。
   它只执行一次，不是开机启动服务。取消可停止该服务或在同audit目录创建CANCEL_RESUME。
   状态见resume-status.json，日志resume.log；若失败保留STOP且不自动盲目重试部署。
 - 当前正式转换暂停；原始文件、已发布分区、旧盘partial全部保留。旧前端备份在
   /home/quantadmin/quantstone-cache/web-dist-before-time-fix-20261216。
+- 用户要求缓存归项目var管理；已同文件系统rename至上述var/cache路径，10个文件（6份Parquet）
+  inode和大小完全不变，state及自动续跑脚本同步更新，等待服务已重新启动；未重启Web。
+  迁移证据见maintenance/sz-time-repair-20261216/project-var-migration.json。
 - 下一步：确认自动续跑已触发，验证三天双数据集Catalog发布、审核提示及NVMe成品清理。
   若在线任务长期不结束，不要擅自中断；查看用户是否改变安排。
 
