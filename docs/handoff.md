@@ -1,6 +1,6 @@
 # Agent 工作交接
 
-## 2026-12-16 跨日发送时间及49列兼容（合并部署中，优先阅读）
+## 2026-12-16 跨日发送时间及49列兼容（转换已恢复，审核器等待空闲加载）
 
 - 用户确认新版发送时间保留跨日原值；生成日期和交易日一致性不放宽。新版跨日按合并后
   任一侧计入非阻断审核提示，输入侧计数存转换报告，关联/排序/102列Schema不变。
@@ -8,14 +8,14 @@
   padded_empty_offer_queue按输入品种记录，原始压缩包与来源行号不改。
 - 真实20150520转换108.19秒，股票8896263/ETF232144行审核通过；补空队列37253行。
   真实20160511转换103.45秒，股票6494784/ETF123771行审核通过，均保留原跨日发送时间。
-  证据当前在本工作区var/tmp/sz-compat-validation；部署时移动到正式scratch复用，不重复转换。
+  两份验证成品已移动到正式scratch复用，验证报告存数据根maintenance/sz-compat-20261216。
 - 原全历史已STOP安全暂停。在线另有2项ETF运行、1项排队，不擅自中断；新转换器可先跑，
   新增--review-ready-file与--defer-review配合，转换结束后等待部署方就绪标记才新建审核。
   等在线任务空闲后部署新审核器，健康检查通过创建标记；不能直接复用旧标记。
 - 完整pytest283通过（19.71秒，1条既有弃用提示）、Rust8项、clippy、ruff和diff通过。
   覆盖跨日/午夜保真、生成日期仍拒绝、非法日历/时分秒拒绝、49列混合布局恢复与其他缺列拒绝，
   独立核验脚本及审核就绪/STOP等待。无前端改动。
-- 下一步：归档33个可修复失败日partial，部署新二进制、回补并继续10worker；
+- 已归档33个可修复失败日partial并部署新二进制，恢复回补和10worker全历史转换；
   20150903空包独立保留，不属于上述修复。
 - 部署时发现远端/生产已有a56cb72（ETF ann_date）及920518c（曾用名）更新，已保留两边代码，
   仅两份文档冲突合并。首次快进失败后脚本仍执行归档/启动（已纠正操作方式），旧编排不认新参数，
@@ -26,6 +26,16 @@
 - 新全历史命令保留--defer-review并追加--review-ready-file指向该标记；转换继续，集中审核前门控。
   原失败现场归档在生产var/cache/sz-depth-failures-before-compat-20261216；仅移动，不删除。
   两日真实验证报告存数据根maintenance/sz-compat-20261216。旧PCF计划和其余部署摘要不改。
+
+- 合并b4be596已推送并快进生产。显式PYTHONPATH=src全量pytest303通过（14.91秒），ruff通过；
+  共享生产venv默认导入旧生产代码会导致3项误失败，测试必须明确工作区源码路径。
+- 22:04确认深市服务active、phase=conversion、10个在途日期，正在回补2015年失败日。
+  invocation=4574a2e5b5e24a9681b570941d2b8ab0；全部转换完成后才进入集中审核。
+- PCF原计划/脚本未改，仅刷新converters/zhongtai_sz_history.py及reviewers/zhongtai_sz_depth.py
+  两项指纹，旧manifest备份deployment-code.before-sz-compat.json。已恢复原等待器，
+  invocation=5a0f7f85ce3c443ab6532f23398380df，仍waiting_for_idle、active_records=3。
+  深市观察器invocation=6e9aeafa61774fad8921d4ced69b0a38，waiting_pcf_deployment。
+  Web尚未重启，新审核器尚未加载；下一步检查PCF部署和REVIEWER_READY，不可误报已发布。
 
 ## 2026-12-16 ETF 申赎清单改为 ann_date（已实现/已准备，等待篮子空闲自动部署）
 
