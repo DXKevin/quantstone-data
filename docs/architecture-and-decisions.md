@@ -1419,3 +1419,13 @@ Rust流式读压缩包，GNU sort在日期临时目录做有界外部排序，�
 20160509/20170512/20240104检查，档位55列；未知或混合布局拒绝，不自动猜测。
 该Schema仍为离线转换格式，正式契约/独立审核器/扫描器与全历史发布尚未接入。
 详见tools/zhongtai-l2-converter/SZ-LEGACY.md。
+
+### 2026-12-16 深市盘口正式契约
+
+深市股票、ETF分别为zhongtai.cn.stock.l2_depth.sz和zhongtai.cn.etf.l2_depth.sz，仅历史目录导入。
+统一102列包含原101列与record_no（单日单品种排序后1起始内部序号）；正式主键为
+trade_date+symbol+record_no，不用可空generated_time冒充非空键，不把内部序号解释为交易所序号。
+整日替换后内部序号不保证稳定；转换与审核另行验证原业务关联键唯一。
+正式时间采用项目现有timestamp[us]，上海本地无时区，秒/毫秒原始精度不变；此前验证文件ms
+可无损升为us。Schema JSON随Python包发布，Rust编译共享，避免契约和转换器各维护一套字段。
+审核逐批检查全行和来源关系，保留停牌无效生成时间null与未匹配记录，不凭价格特殊值清洗。

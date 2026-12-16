@@ -58,8 +58,9 @@ def test_full_outer_mapping_sort_provenance_and_no_lookahead(tmp_path):
     assert r.returncode == 0, r.stderr
     stock = pq.read_table(output / DAY / "l2_depth_stock.parquet")
     etf = pq.read_table(output / DAY / "l2_depth_etf.parquet")
-    assert stock.num_columns == 101
+    assert stock.num_columns == 102
     rows = stock.to_pylist()
+    assert stock["record_no"].to_pylist() == list(range(1, stock.num_rows + 1))
     assert [x["symbol"] for x in rows] == ["000001", "000001", "000002", "000002", "000003"]
     assert [x["match_status"] for x in rows] == [
         "matched", "base_only", "base_only", "depth_only", "depth_only",
@@ -87,6 +88,7 @@ def test_full_outer_mapping_sort_provenance_and_no_lookahead(tmp_path):
     assert rows[3]["last_px"] is None
     assert etf.num_rows == 1 and etf["match_status"].to_pylist() == ["matched"]
     report = json.loads((output / DAY / "review.json").read_text())
+    assert review_output(output / DAY / "l2_depth_stock.parquet", "2014-01-02").passed
     assert report["counts"] == [[1, 2, 2], [1, 0, 0]]
     assert report["inputs"][0]["excluded"] == 1
     assert not (output / f".{DAY}.partial").exists()
@@ -189,7 +191,9 @@ def test_modern_layouts_share_legacy_schema_and_preserve_all_fields(tmp_path, da
     r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     table = pq.read_table(output / day / 'l2_depth_stock.parquet')
-    assert len(table.schema) == 101
+    assert len(table.schema) == 102
+    report = review_output(output / day / "l2_depth_stock.parquet", day)
+    assert report.passed, report.errors
     rows = table.to_pylist()
     assert [x['symbol'] for x in rows] == ['000001', '000001', '000003', '000003']
     matched = rows[0]
@@ -240,3 +244,121 @@ def test_modern_unsafe_join_or_layout_fails(tmp_path, problem):
     output = tmp_path / 'out'
     r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
     assert r.returncode != 0 and not (output / day).exists()
+
+
+def review_output(path, day, kind='stock'):
+    from datetime import date
+
+    from quantstone_data.dataset_presets import DATASET_PRESETS
+    from quantstone_data.models import DatasetField, DatasetSchemaVersion
+    from quantstone_data.reviewer_registry import review_dataset
+    from quantstone_data.reviewer_types import ReviewContext
+
+    dataset_id = f'zhongtai.cn.{kind}.l2_depth.sz'
+    contract = next(p.contract for p in DATASET_PRESETS if p.contract.id == dataset_id)
+    schema = DatasetSchemaVersion(version=1, primary_key=','.join(contract.primary_key),
+                                  time_field=contract.time_field)
+    schema.fields = [DatasetField(**f.model_dump(), position=i)
+                     for i, f in enumerate(contract.fields)]
+    return review_dataset(dataset_id, ReviewContext(path, schema, date.fromisoformat(day)))
+
+
+@pytest.mark.parametrize('problem', ['none', 'duplicate', 'time', 'date', 'missing_side', 'kind'])
+def test_formal_reviewer_rejects_bad_content_without_statistics(tmp_path, problem):
+    import pyarrow as pa
+
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(), base('000002', generated='0')])
+    pack(source, 'SNAPSHOTDW', [depth()])
+    output = tmp_path / 'out'
+    result = run(source, output)
+    assert result.returncode == 0, result.stderr
+    path = output / DAY / 'l2_depth_stock.parquet'
+    table = pq.read_table(path)
+    rows = table.to_pylist()
+    if problem == 'duplicate':
+        rows[1]['record_no'] = 1
+    elif problem == 'time':
+        rows[0]['generated_time'] = None
+    elif problem == 'missing_side':
+        rows[1]['bid_price_1'] = 99.0
+    elif problem == 'kind':
+        rows[0]['symbol'] = '159902'
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path, write_statistics=False)
+    report = review_output(path, '2014-01-03' if problem == 'date' else '2014-01-02')
+    assert report.passed == (problem == 'none'), report.errors
+
+
+def test_formal_scan_move_publish_and_timestamp_query(tmp_path):
+    import pyarrow as pa
+    from fastapi.testclient import TestClient
+    from test_directory_import import _wait_status
+
+    from quantstone_data.main import create_app
+
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(), base('159902')])
+    pack(source, 'SNAPSHOTDW', [depth(), depth('159902')])
+    data_root = tmp_path / 'data'
+    output = data_root / 'imports'
+    data_root.mkdir()
+    result = run(source, output)
+    assert result.returncode == 0, result.stderr
+    app = create_app(f'sqlite:///{tmp_path / "test.db"}', data_root=data_root)
+    with TestClient(app) as client:
+        presets = {x['contract']['id']: x['contract']
+                   for x in client.get('/api/v1/dataset-presets').json()}
+        for dataset_id in ('tushare.cn.stock.trade_cal', 'zhongtai.cn.stock.l2_depth.sz',
+                           'zhongtai.cn.etf.l2_depth.sz'):
+            r = client.post('/api/v1/datasets', json=presets[dataset_id])
+            assert r.status_code == 201, r.text
+            r = client.post(f'/api/v1/datasets/{dataset_id}/activate')
+            assert r.status_code == 200, r.text
+        for kind in ('stock', 'etf'):
+            dataset_id = f'zhongtai.cn.{kind}.l2_depth.sz'
+            r = client.post('/api/v1/import-jobs', json={
+                'dataset_id': dataset_id, 'scanner_key': 'zhongtai_l2_sz',
+                'operation': f'import_{kind}_depth', 'purpose': 'initial',
+                'source_root': str(output), 'transfer_mode': 'move',
+            })
+            assert r.status_code == 202, r.text
+            job_id = r.json()['id']
+            ready = _wait_status(client, job_id, {'review_ready', 'failed'})
+            assert ready['summary']['ready'] == 1, ready
+            assert client.post(f'/api/v1/import-jobs/{job_id}/execute').status_code == 200
+            done = _wait_status(client, job_id, {'succeeded', 'failed'})
+            assert done['status'] == 'succeeded', done
+            assert not (output / DAY / f'l2_depth_{kind}.parquet').exists()
+            partitions = client.get(f'/api/v1/catalog/partitions?dataset_id={dataset_id}').json()
+            assert len(partitions) == 1 and partitions[0]['row_count'] == 1
+        assert pa.timestamp('us') == pq.ParquetFile(next(
+            (data_root / 'datasets/zhongtai.cn.stock.l2_depth.sz').rglob('*.parquet')
+        )).schema_arrow.field('generated_time').type
+
+
+def test_verified_sample_upgrade_matches_new_converter(tmp_path):
+    import importlib.util
+
+    import pyarrow as pa
+
+    spec = importlib.util.spec_from_file_location(
+        'upgrade', ROOT / 'scripts/upgrade_zhongtai_sz_depth_sample.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(), base('000002', generated='0')])
+    pack(source, 'SNAPSHOTDW', [depth()])
+    result = run(source, tmp_path / 'out')
+    assert result.returncode == 0, result.stderr
+    current = pq.read_table(tmp_path / 'out' / DAY / 'l2_depth_stock.parquet')
+    old_schema = pa.schema([pa.field(f.name, pa.timestamp('ms') if pa.types.is_timestamp(f.type)
+                                    else f.type, f.nullable) for f in current.schema][:101])
+    old = current.drop(['record_no']).cast(old_schema)
+    pq.write_table(old, tmp_path / 'old.parquet')
+    assert module.upgrade(tmp_path / 'old.parquet', tmp_path / 'new.parquet') == 2
+    assert current.equals(pq.read_table(tmp_path / 'new.parquet'))
+    with pytest.raises(FileExistsError):
+        module.upgrade(tmp_path / 'old.parquet', tmp_path / 'new.parquet')

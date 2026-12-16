@@ -13,13 +13,13 @@
   },
   {
     "name": "generated_time",
-    "data_type": "timestamp_ms",
+    "data_type": "timestamp",
     "nullable": true,
     "description": "上海本地生成时间；旧DATATIMESTAMP、新OrigTime；旧0为空，旧时间不保证随所有字段更新"
   },
   {
     "name": "send_time",
-    "data_type": "timestamp_ms",
+    "data_type": "timestamp",
     "nullable": false,
     "description": "上海本地发送时间，优先基础行，否则档位行；两侧原始发送时间另存，旧秒/新毫秒精度"
   },
@@ -604,5 +604,11 @@
     "data_type": "string",
     "nullable": true,
     "description": "depth原始行情类别；新版独有，按原文保留"
+  },
+  {
+    "name": "record_no",
+    "data_type": "int64",
+    "nullable": false,
+    "description": "单日单品种排序后的内部记录序号，从1连续递增；不是交易所序号，整日替换后不保证稳定"
   }
 ]

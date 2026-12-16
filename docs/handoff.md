@@ -1,5 +1,17 @@
 # Agent 工作交接
 
+## 2026-12-16 深市盘口正式契约接入（部署前）
+
+- 深市股票/ETF两个独立历史契约、扫描操作与专用流式审核器已实现；无在线采集绑定。
+- 原101列追加record_no为102列，单日单品种从1连续编号；主键trade_date+symbol+record_no。
+  无效生成时间仍null；时间存储统一项目timestamp[us]，原始秒/毫秒精度不变。
+- Schema JSON迁到src/quantstone_data/converters随包发布，Rust共用；转换器report版本3。
+- 旧101列样本无损升级脚本保留源文件，逐批读回比较全部原字段，再做正式审核。
+- 完整pytest240通过（16.82秒，1条既有警告）、Rust8项、ruff/clippy/fmt/diff通过。
+- 当前正在数据根imports/zhongtai_sz_depth_import_validation升级四天八文件；原样本保留。
+  尚未部署、创建正式数据集或入库；下一步完成升级，部署后通过API审核/move发布样本。
+- 不启动全历史；沪市已完成2638/2640日，两个坏包缺口不变。
+
 ## 2026-12-16 深市新旧版统一表已完成样本验证（当前）
 
 - 独立Rust深市转换器扩展为101列，字段说明tools/zhongtai-l2-converter/sz-depth-schema.json；

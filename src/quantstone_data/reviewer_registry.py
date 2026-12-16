@@ -30,6 +30,7 @@ from .reviewers.wind.l2 import (
     ZHONGTAI_SH_STOCK_DEPTH_REVIEWER,
 )
 from .reviewers.wind.l2 import ZHONGTAI_TRADE_REVIEWER as ZHONGTAI_L2_TRADE
+from .reviewers.zhongtai_sz_depth import REVIEWERS as ZHONGTAI_SZ_DEPTH
 
 
 def _build_registry(
@@ -47,6 +48,7 @@ def _build_registry(
 
 REVIEWERS = _build_registry(
     (
+        *ZHONGTAI_SZ_DEPTH,
         TB_AUCTION_PROCESS,
         TB_LQSJ_THS_SECTOR_CATEGORIES,
         TB_LQSJ_THS_CONSTITUENTS,

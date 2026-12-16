@@ -1,8 +1,8 @@
 # 中泰深市新旧版盘口离线转换
 
-已支持旧版基础20列/档位50列，以及新版基础32/35/39列与档位55列，统一输出101列。
-字段说明见[sz-depth-schema.json](sz-depth-schema.json)。这是离线转换器，不是采集器；
-尚未创建或发布正式深市盘口数据集，全历史编排仍待接入。此前76列只是未发布的验证样本格式。
+已支持旧版基础20列/档位50列，以及新版基础32/35/39列与档位55列，统一输出102列。
+字段说明见[字段说明](../../src/quantstone_data/converters/zhongtai_sz_depth_schema.json)。这是离线转换器，不是采集器；
+正式契约、扫描器及专用审核器已经接入，全历史编排仍待接入。此前76/101列为验证样本格式。
 
 ## 运行
 
@@ -34,7 +34,7 @@ tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
 只有基础时match_status=base_only，全部盘口字段null；只有盘口时depth_only，基础字段null；
 双侧存在时matched。来源文件及包内1起始行号分别保留；上午下午行号不串接。
 
-生成时间/发送时间统一为Parquet timestamp[ms]，保存上海本地墙钟时间，不附UTC标签。
+生成时间/发送时间统一为Parquet timestamp[us]，保存上海本地墙钟时间，不附UTC标签。
 旧发送时间仅秒精度，补零不表示真实毫秒精度。新版生成/发送时间均为完整17位毫秒格式，
 日期必须等于交易日；有效午夜不是旧版无效生成时间0。source_format区分sz_legacy/sz_v5。生成时间0变null，原始时间文本仍保留0。
 其他非法时间拒绝，发送时间不会替代生成时间；不能按生成时间去重。
@@ -83,3 +83,20 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
 新版32/35/39列均做完整日关联验证，实际结果见[兼容报告](../../docs/sz-depth-compatibility.md)。
 历史验证文件留在原目录；新版101列验证产物使用独立zhongtai_sz_depth_unified_validation目录，
 不会原地覆盖旧样本或正式文件。正式契约/审核扫描接入后才能通过发布链路入库。
+
+## 正式导入
+
+两个独立历史数据集为`zhongtai.cn.stock.l2_depth.sz`和`zhongtai.cn.etf.l2_depth.sz`。
+主键为trade_date、symbol、record_no；record_no是每个日文件排序后从1连续编号的内部行号，
+不是交易所序号，不保证跨整日替换稳定。生成时间无效仍为null，不为满足主键伪造0时间。
+契约展示时间为send_time，按生成时间研究时请显式使用generated_time。
+正式timestamp使用项目现有微秒存储类型，原始精度仍为秒/毫秒，不增加信息或改变时区。
+
+在创建任务中选择目录导入、深市中泰扫描器、导入股票/ETF深度盘口，源根包含YYYYMMDD子目录。
+先扫描审核，所有目标文件ready后执行；同盘推荐move。审核逐批读全行，校验契约、非空、日期、
+证券分类、内部序号、业务键严格有序唯一、来源、双侧关联及原始/标准时间一致性。
+未匹配侧业务字段必须为空；不填充盘口或改变特殊价格。审核并非重新与全部原始业务值比对。
+
+已验证的101列样本可用`scripts/upgrade_zhongtai_sz_depth_sample.py 源文件 新文件`无损升级，
+保留源文件，拒绝覆盖目标；只调整时间物理单位并追加record_no，写完逐批比较所有原列。
+升级产物仍须通过正式扫描审核，不允许直接移动到datasets绕过Catalog。

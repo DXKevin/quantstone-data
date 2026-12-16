@@ -61,12 +61,12 @@ def verify(root, source):
         count, statuses, prior = 0, Counter(), None
         phases = Counter()
         for batch in reader.iter_batches(batch_size=16384):
-            assert len(batch.schema) == (101 if review.get('schema_version') == 2 else 76)
+            assert len(batch.schema) == {2: 101, 3: 102}.get(review.get('schema_version'), 76)
             a = {n: batch.column(batch.schema.get_field_index(n)) for n in batch.schema.names}
             assert pc.all(pc.equal(a['source_format'], review['format'])).as_py()
-            if review.get('schema_version') == 2:
+            if review.get('schema_version', 1) >= 2:
                 if not modern:
-                    for field in batch.schema.names[76:]:
+                    for field in batch.schema.names[76:101]:
                         assert a[field].null_count == batch.num_rows, field
                 else:
                     assert a['end_of_day_marker'].null_count == batch.num_rows
@@ -80,7 +80,8 @@ def verify(root, source):
             assert pc.all(pc.equal(a['trade_date'], pa.scalar(day))).as_py()
             codes = a['symbol'].to_numpy(zero_copy_only=False)
             code_nums = np.asarray(codes, dtype=np.int64)
-            sends = a['send_time'].cast(pa.int64()).to_numpy(zero_copy_only=False)
+            sends = a['send_time'].cast(pa.timestamp('ms')).cast(pa.int64())
+            sends = sends.to_numpy(zero_copy_only=False)
             raw_gen = pc.coalesce(a['base_raw_generated_time'], a['depth_raw_generated_time'])
             raw_gen = raw_gen.cast(pa.int64()).to_numpy(zero_copy_only=False)
             raw_send = pc.coalesce(a['base_raw_send_time'], a['depth_raw_send_time'])
@@ -90,7 +91,8 @@ def verify(root, source):
             assert np.array_equal(sends, expected_send)
             valid_gen = pc.invert(pc.is_null(a['generated_time'])).to_numpy(zero_copy_only=False)
             assert np.array_equal(valid_gen, raw_gen != 0)
-            actual_gen = pc.fill_null(a['generated_time'].cast(pa.int64()), 0).to_numpy()
+            gen_ms = a['generated_time'].cast(pa.timestamp('ms')).cast(pa.int64())
+            actual_gen = pc.fill_null(gen_ms, 0).to_numpy()
             expected_gen = epoch + milliseconds(raw_gen % 1000000000 if modern else raw_gen)
             assert np.array_equal(actual_gen[valid_gen], expected_gen[valid_gen])
             if modern:
@@ -147,6 +149,9 @@ def verify(root, source):
                     left = a['base_' + name].to_numpy(zero_copy_only=False)
                     right = a['depth_' + name].to_numpy(zero_copy_only=False)
                     assert np.array_equal(left[both], right[both])
+            if review.get('schema_version') == 3:
+                expected_no = list(range(count + 1, count + batch.num_rows + 1))
+                assert a['record_no'].to_pylist() == expected_no
             count += batch.num_rows
         expected = dict(zip(review['status_order'], review['counts'][ki], strict=True))
         assert all(statuses[k] == n for k, n in expected.items())

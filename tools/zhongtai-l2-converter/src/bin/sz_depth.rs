@@ -77,7 +77,10 @@ fn timestamp(day: NaiveDate, raw: &str, milliseconds: bool) -> Result<Option<i64
     Ok(Some(day.and_time(t).and_utc().timestamp_millis()))
 }
 fn schema() -> Arc<Schema> {
-    let fields: Value = serde_json::from_str(include_str!("../../sz-depth-schema.json")).unwrap();
+    let fields: Value = serde_json::from_str(include_str!(
+        "../../../../src/quantstone_data/converters/zhongtai_sz_depth_schema.json"
+    ))
+    .unwrap();
     Arc::new(Schema::new(
         fields
             .as_array()
@@ -89,7 +92,7 @@ fn schema() -> Arc<Schema> {
                     "int64" => DataType::Int64,
                     "float64" => DataType::Float64,
                     "date" => DataType::Date32,
-                    "timestamp_ms" => DataType::Timestamp(TimeUnit::Millisecond, None),
+                    "timestamp" => DataType::Timestamp(TimeUnit::Microsecond, None),
                     _ => unreachable!(),
                 };
                 Field::new(
@@ -117,7 +120,7 @@ enum Col {
     I(Int64Builder),
     F(Float64Builder),
     D(Date32Builder),
-    T(TimestampMillisecondBuilder),
+    T(TimestampMicrosecondBuilder),
 }
 impl Col {
     fn new(t: &DataType) -> Self {
@@ -126,7 +129,7 @@ impl Col {
             DataType::Int64 => Self::I(Int64Builder::new()),
             DataType::Float64 => Self::F(Float64Builder::new()),
             DataType::Date32 => Self::D(Date32Builder::new()),
-            DataType::Timestamp(_, _) => Self::T(TimestampMillisecondBuilder::new()),
+            DataType::Timestamp(_, _) => Self::T(TimestampMicrosecondBuilder::new()),
             _ => unreachable!(),
         }
     }
@@ -457,10 +460,10 @@ fn emit(
             .to_string(),
     );
     let preferred = sides[0].unwrap_or(r);
-    v[2] =
-        timestamp(d, &preferred.values[if modern { 1 } else { 3 }], true)?.map(|x| x.to_string());
-    v[3] =
-        timestamp(d, &preferred.values[if modern { 2 } else { 1 }], false)?.map(|x| x.to_string());
+    v[2] = timestamp(d, &preferred.values[if modern { 1 } else { 3 }], true)?
+        .map(|x| (x * 1000).to_string());
+    v[3] = timestamp(d, &preferred.values[if modern { 2 } else { 1 }], false)?
+        .map(|x| (x * 1000).to_string());
     v[4] = Some(if modern { "sz_v5" } else { "sz_legacy" }.into());
     if modern {
         if let (Some(a), Some(b)) = (sides[0], sides[1]) {
@@ -553,6 +556,7 @@ fn emit(
             }
         }
     }
+    v[101] = Some((outputs[k].rows + 1).to_string());
     outputs[k]
         .append(&v)
         .with_context(|| format!("关联键 {:?}", r.key))?;
@@ -677,7 +681,7 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"schema_version":2,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated 0 -> null"});
+        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated 0 -> null"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
         fs::rename(&tmp, &target)?;
@@ -734,7 +738,7 @@ mod tests {
     }
     #[test]
     fn layout() {
-        assert_eq!(schema().fields().len(), 101);
+        assert_eq!(schema().fields().len(), 102);
         assert_eq!(schema().field(DEPTH).name(), "offer_price_1");
         assert_eq!(kind("159902"), Some(1));
         assert_eq!(kind("200001"), None);

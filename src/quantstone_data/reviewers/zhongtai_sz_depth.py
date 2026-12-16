@@ -1,0 +1,153 @@
+"""深市兼容盘口逐批审核；不依赖统计信息，不填充或纠正源值。"""
+
+from datetime import date
+from functools import partial
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from ..field_types import arrow_type
+from ..reviewer_types import ReviewContext, ReviewerDefinition, ReviewReport
+
+
+def _all(value, rule):
+    if value.null_count or pc.all(value).as_py() is False:
+        raise ValueError(rule)
+
+
+def _time(raw, day, modern, generated):
+    n = raw.cast(pa.int64())
+    if modern:
+        _all(pc.equal(pc.divide(n, 1000000000), int(day.strftime("%Y%m%d"))), "原始时间日期错误")
+        n = pc.subtract(n, pc.multiply(pc.divide(n, 1000000000), 1000000000))
+    elif not generated:
+        n = pc.multiply(n, 1000)
+    h = pc.divide(n, 10000000)
+    m = pc.subtract(pc.divide(n, 100000), pc.multiply(h, 100))
+    sec_ms = pc.subtract(n, pc.multiply(pc.divide(n, 100000), 100000))
+    _all(pc.and_(pc.greater_equal(n, 0), pc.less(h, 24)), "原始时间小时错误")
+    _all(pc.and_(pc.less(m, 60), pc.less(sec_ms, 60000)), "原始时间分秒错误")
+    epoch = (day - date(1970, 1, 1)).days * 86400000
+    result = pc.add(epoch, pc.add(pc.multiply(h, 3600000), pc.add(pc.multiply(m, 60000), sec_ms)))
+    result = pc.multiply(result, 1000).cast(pa.timestamp("us"))
+    return pc.if_else(pc.equal(n, 0), None, result) if generated and not modern else result
+
+
+def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
+    count = 0
+    try:
+        reader = pq.ParquetFile(context.artifact_path)
+        count = reader.metadata.num_rows
+        expected = pa.schema(
+            [pa.field(f.name, arrow_type(f.data_type), f.nullable) for f in context.schema.fields]
+        )
+        if reader.schema_arrow != expected:
+            raise ValueError("字段顺序、类型或可空性与契约不一致")
+        if count == 0:
+            raise ValueError("分区不能为空")
+        prior = None
+        seen = 0
+        day = context.expected_partition
+        for batch in reader.iter_batches(batch_size=65536):
+            a = dict(zip(batch.schema.names, batch.columns, strict=True))
+            if day is None:
+                day = a["trade_date"][0].as_py()
+            if day is None:
+                raise ValueError("交易日期为空")
+            modern = day >= date(2016, 5, 9)
+            for f in expected:
+                if not f.nullable and a[f.name].null_count:
+                    raise ValueError(f"必填字段为空：{f.name}")
+                if pa.types.is_floating(f.type):
+                    _all(pc.fill_null(pc.is_finite(a[f.name]), True), f"非有限数值：{f.name}")
+            _all(pc.equal(a["trade_date"], pa.scalar(day)), "分区日期不一致")
+            _all(pc.equal(a["source_format"], "sz_v5" if modern else "sz_legacy"), "来源版本错误")
+            pattern = (
+                r"^159[0-9]{3}$"
+                if ".etf." in dataset_id
+                else r"^(000|001|002|003|300|301)[0-9]{3}$"
+            )
+            _all(pc.match_substring_regex(a["symbol"], pattern), "证券分类错误")
+            _all(
+                pc.equal(a["record_no"], pa.array(range(seen + 1, seen + batch.num_rows + 1))),
+                "内部记录序号不连续或重复",
+            )
+            _all(
+                pc.is_in(
+                    a["match_status"], value_set=pa.array(["matched", "base_only", "depth_only"])
+                ),
+                "关联状态错误",
+            )
+            for side, missing_status, indices in (
+                ("base", "depth_only", list(range(14, 30)) + list(range(76, 96))),
+                ("depth", "base_only", list(range(30, 76)) + list(range(96, 101))),
+            ):
+                missing = pc.equal(a["match_status"], missing_status)
+                for suffix in (
+                    "source_file",
+                    "source_row_no",
+                    "raw_generated_time",
+                    "raw_send_time",
+                ):
+                    _all(
+                        pc.equal(pc.is_null(a[f"{side}_{suffix}"]), missing), "来源与关联状态不一致"
+                    )
+                present = pc.invert(missing)
+                _all(pc.greater(pc.filter(a[f"{side}_source_row_no"], present), 0), "来源行号错误")
+                for i in indices:
+                    col = pc.filter(batch.column(i), missing)
+                    if col.null_count != len(col):
+                        raise ValueError(f"缺失侧字段必须为空：{batch.schema.names[i]}")
+                for generated in (False, True):
+                    raw = pc.filter(
+                        a[f"{side}_raw_{'generated' if generated else 'send'}_time"], present
+                    )
+                    _time(raw, day, modern, generated)
+            both = pc.equal(a["match_status"], "matched")
+            shared = ["raw_generated_time"] + (
+                ["channel_no", "security_id_source", "md_stream_id"]
+                if modern
+                else ["raw_send_time"]
+            )
+            for suffix in shared:
+                left, right = (pc.filter(a[f"{side}_{suffix}"], both) for side in ("base", "depth"))
+                if suffix.startswith("raw_"):
+                    left, right = left.cast(pa.int64()), right.cast(pa.int64())
+                _all(pc.equal(left, right), "两侧关联键或元数据不一致")
+            raw_gen = pc.coalesce(a["base_raw_generated_time"], a["depth_raw_generated_time"])
+            raw_send = pc.coalesce(a["base_raw_send_time"], a["depth_raw_send_time"])
+            for name, raw, generated in [
+                ("generated_time", raw_gen, True),
+                ("send_time", raw_send, False),
+            ]:
+                target = _time(raw, day, modern, generated)
+                if not a[name].equals(target):
+                    raise ValueError(f"标准时间与原始时间不一致：{name}")
+            if not modern:
+                for i in range(76, 101):
+                    if batch.column(i).null_count != batch.num_rows:
+                        raise ValueError("旧版新增字段必须为空")
+            elif a["end_of_day_marker"].null_count != batch.num_rows:
+                raise ValueError("旧闭市标记不得由新交易阶段推断")
+            # 有序唯一键同时校验批次边界；只取三个窄列，不保留全文件键集合。
+            keys = zip(
+                a["symbol"].to_pylist(),
+                (raw_gen if modern else raw_send).cast(pa.int64()).to_pylist(),
+                raw_gen.cast(pa.int64()).to_pylist(),
+                strict=True,
+            )
+            for key in keys:
+                if prior is not None and key <= prior:
+                    raise ValueError("业务关联键重复或排序错误")
+                prior = key
+            seen += batch.num_rows
+        return ReviewReport(dataset_id, True, count, ())
+    except (ValueError, OSError, pa.ArrowException) as exc:
+        return ReviewReport(dataset_id, False, count, ({"rule": "sz_depth", "message": str(exc)},))
+
+
+REVIEWERS = tuple(
+    ReviewerDefinition(dataset_id=dataset_id, function=partial(_review, dataset_id=dataset_id))
+    for dataset_id in ("zhongtai.cn.stock.l2_depth.sz", "zhongtai.cn.etf.l2_depth.sz")
+)

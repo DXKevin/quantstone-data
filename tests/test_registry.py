@@ -72,6 +72,8 @@ def test_reviewer_registry_uses_dataset_ids() -> None:
         "zhongtai.cn.stock.l2_trade.sz",
         "zhongtai.cn.stock.l2_depth.sh",
         "zhongtai.cn.etf.l2_depth.sh",
+        "zhongtai.cn.stock.l2_depth.sz",
+        "zhongtai.cn.etf.l2_depth.sz",
     }
 
 def test_scanner_registry_lists_wind_and_zhongtai(tmp_path: Path) -> None:
@@ -86,10 +88,13 @@ def test_scanner_registry_lists_wind_and_zhongtai(tmp_path: Path) -> None:
     assert set(scanners) == {"l2_sz_baidu", "zhongtai_l2_sz", "zhongtai_l2_sh"}
     assert {
         item["key"] for item in scanners["zhongtai_l2_sz"]["operations"]
-    } == {"import_order", "import_trade"}
+    } == {"import_order", "import_trade", "import_stock_depth", "import_etf_depth"}
     assert {
         item["dataset_id"] for item in scanners["zhongtai_l2_sz"]["operations"]
-    } == {"zhongtai.cn.stock.l2_order.sz", "zhongtai.cn.stock.l2_trade.sz"}
+    } == {
+        "zhongtai.cn.stock.l2_order.sz", "zhongtai.cn.stock.l2_trade.sz",
+        "zhongtai.cn.stock.l2_depth.sz", "zhongtai.cn.etf.l2_depth.sz",
+    }
     assert {
         item["dataset_id"] for item in scanners["zhongtai_l2_sh"]["operations"]
     } == {"zhongtai.cn.stock.l2_depth.sh", "zhongtai.cn.etf.l2_depth.sh"}

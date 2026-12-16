@@ -1,3 +1,6 @@
+import json
+from importlib.resources import files
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -1851,6 +1854,50 @@ DATASET_PRESETS = (
             primary_key=["trade_date", "symbol", "snapshot_time", "source_row_no"],
             time_field="snapshot_time",
             fields=_zhongtai_snapshot_fields(),
+        ),
+    ),
+    DatasetPreset(
+        key="zhongtai_l2_depth_sz_stock",
+        category="中泰 · A股 L2 盘口（深市历史）",
+        contract=DatasetCreate(
+            id="zhongtai.cn.stock.l2_depth.sz",
+            provider="zhongtai", region="cn", instrument="stock",
+            dataset_name="l2_depth", market="sz",
+            display_name="中泰证券 A股 L2 深度盘口（深市历史）",
+            description="新旧版深市历史盘口统一表，保留原有竞价记录与未匹配基础/档位行；缺失字段为空。仅历史转换导入。",
+            update_frequency="manual", time_granularity="tick", is_historical=True,
+            collection_bindings=[],
+            storage_policy={
+                "logical_partition_field": "trade_date",
+                "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                "layout": "daily", "write_strategy": "replace_partition", "compaction": None,
+            },
+            primary_key=["trade_date", "symbol", "record_no"],
+            time_field="send_time",
+            fields=json.loads(files("quantstone_data.converters")
+                              .joinpath("zhongtai_sz_depth_schema.json").read_text()),
+        ),
+    ),
+    DatasetPreset(
+        key="zhongtai_l2_depth_sz_etf",
+        category="中泰 · ETF L2 盘口（深市历史）",
+        contract=DatasetCreate(
+            id="zhongtai.cn.etf.l2_depth.sz",
+            provider="zhongtai", region="cn", instrument="etf",
+            dataset_name="l2_depth", market="sz",
+            display_name="中泰证券 ETF L2 深度盘口（深市历史）",
+            description="新旧版深市历史盘口统一表，保留原有竞价记录与未匹配基础/档位行；缺失字段为空。仅历史转换导入。",
+            update_frequency="manual", time_granularity="tick", is_historical=True,
+            collection_bindings=[],
+            storage_policy={
+                "logical_partition_field": "trade_date",
+                "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                "layout": "daily", "write_strategy": "replace_partition", "compaction": None,
+            },
+            primary_key=["trade_date", "symbol", "record_no"],
+            time_field="send_time",
+            fields=json.loads(files("quantstone_data.converters")
+                              .joinpath("zhongtai_sz_depth_schema.json").read_text()),
         ),
     ),
 )
