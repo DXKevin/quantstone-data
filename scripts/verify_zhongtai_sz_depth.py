@@ -90,7 +90,11 @@ def verify(root, source):
                 raw_send % 1000000000 if modern else raw_send * 1000)
             assert np.array_equal(sends, expected_send)
             valid_gen = pc.invert(pc.is_null(a['generated_time'])).to_numpy(zero_copy_only=False)
-            assert np.array_equal(valid_gen, raw_gen != 0)
+            clock = raw_gen % 1000000000 if modern else raw_gen
+            valid_clock = ((clock // 10000000 < 24) & (clock // 100000 % 100 < 60)
+                           & (clock // 1000 % 100 < 60))
+            assert np.array_equal(valid_gen, valid_clock if modern
+                                  else valid_clock & (raw_gen != 0))
             gen_ms = a['generated_time'].cast(pa.timestamp('ms')).cast(pa.int64())
             actual_gen = pc.fill_null(gen_ms, 0).to_numpy()
             expected_gen = epoch + milliseconds(raw_gen % 1000000000 if modern else raw_gen)

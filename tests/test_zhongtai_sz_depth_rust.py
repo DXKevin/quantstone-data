@@ -106,7 +106,7 @@ def test_unsafe_inputs_never_publish(tmp_path, problem):
     source.mkdir()
     b = base()
     if problem == "bad_time":
-        b[3] = "236000000"
+        b[1] = "236000"
     if problem == "bad_width":
         b.pop()
     pack(source, "SNAPSHOT", [b, b] if problem == "duplicate" else [b])
@@ -299,8 +299,8 @@ def test_formal_scan_move_publish_and_timestamp_query(tmp_path):
 
     source = tmp_path / 'raw'
     source.mkdir()
-    pack(source, 'SNAPSHOT', [base(), base('159902')])
-    pack(source, 'SNAPSHOTDW', [depth(), depth('159902')])
+    pack(source, 'SNAPSHOT', [base(), base('159902'), base('159902', generated='100461218')])
+    pack(source, 'SNAPSHOTDW', [depth(), depth('159902'), depth('159902', generated='100461218')])
     data_root = tmp_path / 'data'
     output = data_root / 'imports'
     data_root.mkdir()
@@ -325,14 +325,23 @@ def test_formal_scan_move_publish_and_timestamp_query(tmp_path):
             })
             assert r.status_code == 202, r.text
             job_id = r.json()['id']
+            collection_id = r.json()['collection_job_id']
             ready = _wait_status(client, job_id, {'review_ready', 'failed'})
             assert ready['summary']['ready'] == 1, ready
+            manifest = client.get(f'/api/v1/import-jobs/{job_id}/manifest').json()
+            if kind == 'etf':
+                assert manifest['files'][0]['warnings'][0]['count'] == 1
+                from quantstone_data.review_reports import build_directory_import_review
+                report = build_directory_import_review(dataset_id, manifest)
+                assert report['runs'][0]['warnings'][0]['count'] == 1
+                assert collection_id
             assert client.post(f'/api/v1/import-jobs/{job_id}/execute').status_code == 200
             done = _wait_status(client, job_id, {'succeeded', 'failed'})
             assert done['status'] == 'succeeded', done
             assert not (output / DAY / f'l2_depth_{kind}.parquet').exists()
             partitions = client.get(f'/api/v1/catalog/partitions?dataset_id={dataset_id}').json()
-            assert len(partitions) == 1 and partitions[0]['row_count'] == 1
+            assert len(partitions) == 1
+            assert partitions[0]['row_count'] == (1 if kind == 'stock' else 2)
         assert pa.timestamp('us') == pq.ParquetFile(next(
             (data_root / 'datasets/zhongtai.cn.stock.l2_depth.sz').rglob('*.parquet')
         )).schema_arrow.field('generated_time').type
@@ -362,3 +371,58 @@ def test_verified_sample_upgrade_matches_new_converter(tmp_path):
     assert current.equals(pq.read_table(tmp_path / 'new.parquet'))
     with pytest.raises(FileExistsError):
         module.upgrade(tmp_path / 'old.parquet', tmp_path / 'new.parquet')
+
+
+def test_invalid_legacy_generated_times_preserve_rows_and_raw_join_keys(tmp_path):
+    import pyarrow as pa
+
+    source = tmp_path / 'raw'
+    source.mkdir()
+    values = ['100461218', '89404418', '4292870144']
+    # 同代码/发送时间但不同非法生成时间不能因null合成一组；单侧缺失仍保留。
+    pack(source, 'SNAPSHOT', [base(generated=v) for v in values]
+         + [base('159001', generated=values[0])])
+    pack(source, 'SNAPSHOTDW', [depth(generated=v) for v in values[:2]]
+         + [depth('159001', generated=values[0]), depth('000002', generated=values[2])])
+    output = tmp_path / 'out'
+    result = run(source, output)
+    assert result.returncode == 0, result.stderr
+    path = output / DAY / 'l2_depth_stock.parquet'
+    table = pq.read_table(path)
+    rows = table.to_pylist()
+    assert len(rows) == 4 and all(r['generated_time'] is None for r in rows)
+    assert [r['match_status'] for r in rows].count('matched') == 2
+    assert {r['base_raw_generated_time'] for r in rows[:3]} == set(values)
+    assert rows[2]['match_status'] == 'base_only' and rows[2]['bid_price_1'] is None
+    assert rows[3]['match_status'] == 'depth_only' and rows[3]['last_px'] is None
+    report = review_output(path, DAY)
+    assert report.passed and not report.errors
+    assert report.warnings[0]['count'] == 4
+    conversion = json.loads((output / DAY / 'review.json').read_text())
+    assert conversion['inputs'][0]['invalid_generated_time'] == [3, 1]
+    assert conversion['inputs'][1]['invalid_generated_time'] == [3, 1]
+    subprocess.run([sys.executable, str(ROOT / 'scripts/verify_zhongtai_sz_depth.py'),
+                    str(output / DAY), str(source), '--report', str(tmp_path / 'audit.json')],
+                   check=True, capture_output=True)
+    # 不允许把有效时间随意置空，也不允许给非法原值伪造标准时间。
+    rows[0]['generated_time'] = rows[0]['send_time']
+    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path)
+    assert not review_output(path, DAY).passed
+
+
+@pytest.mark.parametrize('raw', ['-1', 'abc', '1.5', '12345678901'])
+def test_legacy_nonnumeric_or_unknown_width_still_rejected(tmp_path, raw):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(generated=raw)])
+    pack(source, 'SNAPSHOTDW', [depth()])
+    assert run(source, tmp_path / 'out').returncode != 0
+
+
+def test_invalid_generated_key_duplicates_still_rejected(tmp_path):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base(generated='100461218')] * 2)
+    pack(source, 'SNAPSHOTDW', [depth(generated='100461218')])
+    result = run(source, tmp_path / 'out')
+    assert result.returncode != 0 and '重复关联键' in result.stderr

@@ -19,6 +19,7 @@ class ReviewReport:
     passed: bool
     row_count: int
     errors: tuple[dict, ...]
+    warnings: tuple[dict, ...] = ()
 
     def as_dict(self) -> dict:
         return {
@@ -27,6 +28,7 @@ class ReviewReport:
             "row_count": self.row_count,
             "errors": list(self.errors),
             "error_count": len(self.errors),
+            "warnings": list(self.warnings),
         }
 
 

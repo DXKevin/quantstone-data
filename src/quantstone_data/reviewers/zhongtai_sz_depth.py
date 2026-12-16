@@ -17,6 +17,9 @@ def _all(value, rule):
 
 
 def _time(raw, day, modern, generated):
+    pattern = r"^[0-9]{17}$" if modern else (r"^[0-9]{1,10}$" if generated
+                                                       else r"^[0-9]{1,6}$")
+    _all(pc.match_substring_regex(raw, pattern), "原始时间格式错误")
     n = raw.cast(pa.int64())
     if modern:
         _all(pc.equal(pc.divide(n, 1000000000), int(day.strftime("%Y%m%d"))), "原始时间日期错误")
@@ -26,16 +29,22 @@ def _time(raw, day, modern, generated):
     h = pc.divide(n, 10000000)
     m = pc.subtract(pc.divide(n, 100000), pc.multiply(h, 100))
     sec_ms = pc.subtract(n, pc.multiply(pc.divide(n, 100000), 100000))
-    _all(pc.and_(pc.greater_equal(n, 0), pc.less(h, 24)), "原始时间小时错误")
-    _all(pc.and_(pc.less(m, 60), pc.less(sec_ms, 60000)), "原始时间分秒错误")
+    valid = pc.and_(pc.and_(pc.greater_equal(n, 0), pc.less(h, 24)),
+                    pc.and_(pc.less(m, 60), pc.less(sec_ms, 60000)))
+    if modern or not generated:
+        _all(valid, "原始时间时分秒错误")
     epoch = (day - date(1970, 1, 1)).days * 86400000
     result = pc.add(epoch, pc.add(pc.multiply(h, 3600000), pc.add(pc.multiply(m, 60000), sec_ms)))
     result = pc.multiply(result, 1000).cast(pa.timestamp("us"))
-    return pc.if_else(pc.equal(n, 0), None, result) if generated and not modern else result
+    if generated and not modern:
+        return pc.if_else(pc.and_(valid, pc.not_equal(n, 0)), result, None)
+    return result
 
 
 def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
     count = 0
+    invalid_count = 0
+    invalid_examples = []
     try:
         reader = pq.ParquetFile(context.artifact_path)
         count = reader.metadata.num_rows
@@ -125,6 +134,15 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                 if not a[name].equals(target):
                     raise ValueError(f"标准时间与原始时间不一致：{name}")
             if not modern:
+                invalid = pc.and_(pc.is_null(a["generated_time"]),
+                                  pc.not_equal(raw_gen.cast(pa.int64()), 0))
+                invalid_count += pc.sum(invalid.cast(pa.int64())).as_py() or 0
+                if len(invalid_examples) < 10:
+                    codes = pc.filter(a["symbol"], invalid).slice(0, 10 - len(invalid_examples))
+                    values = pc.filter(raw_gen, invalid).slice(0, len(codes))
+                    invalid_examples.extend({"symbol":code, "raw":value}
+                                            for code, value in zip(codes.to_pylist(),
+                                                                   values.to_pylist(), strict=True))
                 for i in range(76, 101):
                     if batch.column(i).null_count != batch.num_rows:
                         raise ValueError("旧版新增字段必须为空")
@@ -142,7 +160,12 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                     raise ValueError("业务关联键重复或排序错误")
                 prior = key
             seen += batch.num_rows
-        return ReviewReport(dataset_id, True, count, ())
+        warnings = ({"rule": "invalid_generated_time", "count": invalid_count,
+                     "message": f"{invalid_count}行原始生成时间非法，已保留原值，"
+                                "标准生成时间记为null；"
+                                "关联仍使用原始完整键。",
+                     "examples": invalid_examples},) if invalid_count else ()
+        return ReviewReport(dataset_id, True, count, (), warnings)
     except (ValueError, OSError, pa.ArrowException) as exc:
         return ReviewReport(dataset_id, False, count, ({"rule": "sz_depth", "message": str(exc)},))
 

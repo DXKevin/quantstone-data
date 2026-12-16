@@ -115,7 +115,7 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
   --data-root /home/hhd_data/quantstone-data \
   --work-root /home/hhd_data/quantstone-data/imports/zhongtai_sz_depth_history \
   --converter /home/quantadmin/project/quantstone-data/tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
-  --scratch-root /mnt/ntfs_ssd/quantstone-cache/zhongtai_sz_depth_history \
+  --scratch-root /home/quantadmin/quantstone-cache/zhongtai_sz_depth_history \
   --scratch-min-free-gib 200 --scratch-day-reserve-gib 64 \
   --workers 10 --min-free-gib 300 --run
 ```
@@ -149,3 +149,21 @@ scratch-day-reserve-gib，并扣除其他在途日期预留，保留scratch-min-
 每日期容量预算，并非转换器硬配额或所有历史日期峰值保证；遇到更大日期需观察并调整。
 全局空间不足时停止投递并等待在途任务收尾；ENOSPC不发布半成品。失败现场须人工复核，
 不能靠删除原始包或任意清空cache恢复空间。
+
+
+### 旧版无效生成时间（2026-12-16）
+
+旧版生成时间为0或1—10位纯数字但无法解析成HHMMSSmmm时，generated_time为null；
+base_raw_generated_time/depth_raw_generated_time原样保存。非数字、负数、超10位文本仍拒绝。
+发送时间继续严格合法，新版OrigTime及日期校验不放宽。关联和排序仍使用原始数值完整键，
+不能以null去重、用发送时间替换生成时间或向前填充；重复关联键仍失败。
+
+转换review.json的inputs按来源文件记录invalid_generated_time=[股票行数,ETF行数]，
+invalid_generated_examples最多10条来源行号/代码/原值。这里不包括正常的0占位。
+两张输入表的计数不能直接当成合并后行数；正式审核重新统计合并后非零无效时间行，
+写入warnings的count和examples，扫描清单、任务审核报告及“数据提示”展示，非阻断错误。
+这只改变无法解析的标准时间表示，不改变102列Schema、原始价格/数量或关联语义。
+
+临时盘必须用 `findmnt` / `lsblk` 核对实际设备。服务器 `/mnt/ntfs_ssd` 实际是 USB 机械硬盘；
+2026-12-16 已授权改用 `/home/quantadmin/quantstone-cache/zhongtai_sz_depth_history`（NVMe）。
+变更已有批次 scratch-root 必须先停服务、备份状态、核查待发布成品并保留中断现场，不能直接改参数。

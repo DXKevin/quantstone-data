@@ -490,12 +490,14 @@ export interface CollectionReview {
   row_count: number;
   error_count: number;
   errors?: Array<Record<string, unknown>>;
+  warnings?: Array<Record<string, unknown>>;
   runs?: Array<{
     reviewer: string;
     passed: boolean;
     row_count: number;
     error_count: number;
     errors: Array<Record<string, unknown>>;
+    warnings?: Array<Record<string, unknown>>;
     partition_key?: string;
   }>;
 }

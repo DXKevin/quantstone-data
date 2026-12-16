@@ -202,6 +202,7 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
                     entry["row_count"] = report.row_count
                     entry["status"] = "ready" if report.passed else "invalid"
                     entry["errors"] = list(report.errors)
+                    entry["warnings"] = list(report.warnings)
                 except Exception as error:
                     entry["errors"] = [{"rule": "scan_error", "message": str(error)}]
                 entries.append(entry)

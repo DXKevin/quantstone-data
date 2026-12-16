@@ -445,6 +445,14 @@ export default function CollectionJobs({ datasets, collectors, navigation, reque
             <div><span>异常数量</span><strong>{review.data.error_count}</strong></div>
             <button type="button" className="toolbar-button" onClick={() => setReview(null)}>关闭</button>
           </div>
+          {(review.data.warnings?.length || review.data.runs?.some(run => run.warnings?.length)) ? <div className="review-failures">
+            <strong>数据提示（不阻断发布）</strong>
+            <ul>{(review.data.warnings ?? []).map((item, index) => <li key={index}>{String(item.message ?? item.rule)}</li>)}</ul>
+            {(review.data.runs ?? []).filter(run => run.warnings?.length).map((run, index) => <div className="review-failure" key={index}>
+              <header><code>{run.partition_key ?? "未分区"}</code></header>
+              <ul>{run.warnings?.map((item, warningIndex) => <li key={warningIndex}>{String(item.message ?? item.rule)}</li>)}</ul>
+            </div>)}
+          </div> : null}
           {!review.data.passed && <div className="review-failures">
             <strong>异常详情</strong>
             {failedReviewRuns.map((run, index) => <div className="review-failure" key={`${run.partition_key ?? "run"}-${index}`}>

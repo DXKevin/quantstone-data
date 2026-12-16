@@ -16,6 +16,7 @@ def build_directory_import_review(dataset_id: str, manifest: dict) -> dict:
                 "row_count": int(entry.get("row_count") or 0),
                 "error_count": len(errors),
                 "errors": errors,
+                "warnings": list(entry.get("warnings") or []),
                 "partition_key": entry.get("partition_key"),
             }
         )
