@@ -3,7 +3,13 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
+import os
+import shutil
+import subprocess
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -76,6 +82,167 @@ class ShenzhenBatch(Batch):
         if self.state.get('duplicate_source', policy) != policy:
             raise ValueError('续跑重复日期策略不一致')
         self.state['duplicate_source'] = policy
+        scratch = getattr(args, 'scratch_root', None)
+        self.scratch = scratch.resolve() if scratch else None
+        previous = self.state.get('scratch_root')
+        if previous and previous != str(self.scratch):
+            raise ValueError('续跑必须保留原scratch-root，避免遗失SSD待发布文件')
+        self.copy_lock = threading.Lock()
+        self.space_lock = threading.Lock()
+        self.reserved = 0
+        if self.scratch:
+            for path in [self.root, args.data_root.resolve(), *args.sources]:
+                if self.scratch.is_relative_to(path) or path.is_relative_to(self.scratch):
+                    raise ValueError('临时目录不能与原始目录、数据根或工作目录互相包含')
+            # 必须显式预建目录，防止挂载丢失时偷偷在系统盘创建。
+            if not self.scratch.is_dir():
+                raise ValueError('scratch-root必须是已存在的独立临时目录')
+            owner = self.scratch / 'owner.json'
+            expected = {'work_root': str(self.root)}
+            if owner.exists():
+                if json.loads(owner.read_text()) != expected:
+                    raise ValueError('scratch-root已属于其他批次')
+            elif any(self.scratch.iterdir()):
+                raise ValueError('scratch-root非空且没有批次归属记录')
+            else:
+                atomic_json(owner, expected)
+            self.state['scratch_root'] = str(self.scratch)
+
+    @contextmanager
+    def scratch_space(self):
+        reserve = getattr(self.args, 'scratch_day_reserve_gib', 64) * 1024**3
+        minimum = getattr(self.args, 'scratch_min_free_gib', 200) * 1024**3
+        with self.space_lock:
+            if shutil.disk_usage(self.scratch).free < minimum + self.reserved + reserve:
+                raise RuntimeError('SSD剩余空间不足以预留下一日期，停止接新任务')
+            self.reserved += reserve
+        try:
+            yield
+        finally:
+            with self.space_lock:
+                self.reserved -= reserve
+
+    def prepare_day(self, source, published):
+        if not self.scratch:
+            return super().prepare_day(source, published)
+        day = source.name
+        month = self.root / day[:6]
+        needed = any(iso(day) not in published[k]
+                     and not (month / k / day / f'l2_depth_{k}.parquet').is_file()
+                     for k in ('stock', 'etf'))
+        completed = month / 'converted' / day
+        if needed and not completed.exists():
+            if (completed.parent / f'.{day}.partial').exists():
+                raise ValueError('HDD存在中断的.partial，请人工检查；不自动重跑失败日期')
+            scratch_month = self.scratch / day[:6]
+            scratch_day = scratch_month / day
+            with self.scratch_space():
+                if not scratch_day.exists():
+                    if (scratch_month / f'.{day}.partial').exists():
+                        raise ValueError('SSD存在中断的.partial，请人工检查后再重试')
+                    scratch_month.mkdir(parents=True, exist_ok=True)
+                    self.save('converting', current_date=iso(day), scratch_root=str(self.scratch))
+                    logs = self.root / 'logs'
+                    logs.mkdir(exist_ok=True)
+                    with (logs / f'{day}.log').open('a') as stream:
+                        result = subprocess.run(self.converter_command(source, scratch_month),
+                                                stdout=stream, stderr=subprocess.STDOUT,
+                                                check=False)
+                    if result.returncode < 0:
+                        raise RuntimeError(f'转换进程被信号终止：{result.returncode}')
+                    if result.returncode:
+                        raise ValueError(f'转换失败（退出码{result.returncode}），见logs/{day}.log')
+                self.validate_completed(scratch_day, day)
+                with self.copy_lock:
+                    self.copy_completed(scratch_day, completed, day)
+        super().prepare_day(source, published)
+        if completed.exists() and not any(completed.glob('*.parquet')):
+            self.finish_completed(completed, day)
+
+    def copy_completed(self, source, target, day):
+        """只复制最终小得多的成品；中断复制可重做，转换半成品不自动清除。"""
+        files = [source / f'l2_depth_{k}.parquet' for k in ('stock', 'etf')]
+        size = sum(p.stat().st_size for p in files)
+        if shutil.disk_usage(self.root).free < self.args.min_free_gib * 1024**3 + size:
+            raise RuntimeError('HDD空间不足，保留SSD成品并停止批次')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.parent / f'.{day}.copying'
+        owner = {'source': str(source), 'date': day}
+        if temporary.exists():
+            if json.loads((temporary / 'owner.json').read_text()) != owner:
+                raise RuntimeError('复制暂存目录归属不一致')
+        else:
+            temporary.mkdir()
+            atomic_json(temporary / 'owner.json', owner)
+        self.save('copying', current_date=iso(day), bytes=size)
+        receipt = {**owner, 'files': {}}
+        for path in files:
+            dest = temporary / path.name
+            digest = hashlib.sha256()
+            before = path.stat()
+            with path.open('rb') as reader, dest.open('wb') as writer:
+                while block := reader.read(8 * 1024**2):
+                    digest.update(block)
+                    writer.write(block)
+                writer.flush()
+                os.fsync(writer.fileno())
+            after = path.stat()
+            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                raise RuntimeError('复制时SSD文件发生变化，拒绝入库')
+            if dest.stat().st_size != before.st_size or file_digest(dest) != digest.hexdigest():
+                raise RuntimeError('跨盘复制校验失败，保留SSD源文件')
+            receipt['files'][path.name] = {'size': before.st_size, 'sha256': digest.hexdigest()}
+        atomic_json(temporary / 'review.json', json.loads((source / 'review.json').read_text()))
+        atomic_json(temporary / 'transfer.json', receipt)
+        self.validate_completed(temporary, day)
+        temporary.rename(target)
+        sync_directory(target.parent)
+
+    def cleanup_published(self, month):
+        if not self.scratch:
+            return
+        directory = self.scratch / month
+        if not directory.exists():
+            return
+        entries = {}
+        for kind in ('stock', 'etf'):
+            entries[kind] = {e['partition_key']: e for e in self.api.call(
+                f'/catalog/partitions?dataset_id={self.dataset_id(kind)}')}
+        for day in sorted(directory.iterdir()):
+            receipt_path = self.root / 'transfers' / f'{day.name}.json'
+            if not day.name.isdigit() or len(day.name) != 8 or not receipt_path.exists():
+                continue
+            receipt = json.loads(receipt_path.read_text())
+            if receipt['source'] != str(day):
+                raise RuntimeError('SSD清理凭据路径不一致')
+            # 必须两侧都已发布，且正式文件与复制凭据完全一致；其他任务的同日覆盖不算成功。
+            if any(iso(day.name) not in entries[k] for k in ('stock', 'etf')):
+                continue
+            for kind in ('stock', 'etf'):
+                entry = entries[kind][iso(day.name)]
+                final = (self.args.data_root / entry['file_path']).resolve()
+                expected = receipt['files'][f'l2_depth_{kind}.parquet']
+                if (not final.is_relative_to(self.args.data_root.resolve())
+                        or final.stat().st_size != expected['size']
+                        or file_digest(final) != expected['sha256']):
+                    raise RuntimeError('正式文件与SSD复制凭据不符，拒绝清理')
+            allowed = {'review.json', 'l2_depth_stock.parquet', 'l2_depth_etf.parquet'}
+            if any(p.name not in allowed or p.is_symlink() for p in day.iterdir()):
+                raise RuntimeError('SSD日期目录存在未知文件，拒绝清理')
+            for name, expected in receipt['files'].items():
+                local = day / name
+                if local.exists() and file_digest(local) != expected['sha256']:
+                    raise RuntimeError('SSD成品已改变，拒绝清理')
+            for name in allowed:
+                (day / name).unlink(missing_ok=True)
+            day.rmdir()
+            self.save('scratch_cleaned', current_date=iso(day.name))
+
+    def import_month(self, month, kind):
+        super().import_month(month, kind)
+        if kind == 'etf':
+            self.cleanup_published(month)
+
 
     def dataset_id(self, kind):
         return f'zhongtai.cn.{kind}.l2_depth.sz'
@@ -84,7 +251,10 @@ class ShenzhenBatch(Batch):
         return [str(self.args.converter), str(source.path), source.name, str(converted)]
 
     def validate_completed(self, completed, day):
-        report = json.loads((completed / 'review.json').read_text())
+        report_path = completed / 'review.json'
+        if not report_path.exists():
+            report_path = self.root / 'reports' / f'{day}.json'
+        report = json.loads(report_path.read_text())
         if report.get('trade_date') != day or report.get('schema_version') != 3:
             raise ValueError('转换报告日期/版本不符，拒绝复用旧样本')
         if report.get('kinds') != ['stock', 'etf']:
@@ -105,12 +275,34 @@ class ShenzhenBatch(Batch):
         report = completed / 'review.json'
         target = reports / f'{day}.json'
         if target.exists():
-            if target.read_bytes() != report.read_bytes():
+            if report.exists() and target.read_bytes() != report.read_bytes():
                 raise ValueError('已有转换报告不同，拒绝覆盖')
-            report.unlink()
+            report.unlink(missing_ok=True)
         else:
             report.rename(target)
+        transfer = completed / 'transfer.json'
+        if transfer.exists():
+            receipts = self.root / 'transfers'
+            receipts.mkdir(exist_ok=True)
+            destination = receipts / f'{day}.json'
+            if destination.exists() and destination.read_bytes() != transfer.read_bytes():
+                raise RuntimeError('已有跨盘复制凭据不同，拒绝覆盖')
+            transfer.replace(destination)
+        (completed / 'owner.json').unlink(missing_ok=True)
         completed.rmdir()
+
+
+def file_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def main():
@@ -120,6 +312,10 @@ def main():
                         help='重复日期默认拒绝；first明确采用第一个source并记录备用路径')
     parser.add_argument('--data-root', type=Path, required=True)
     parser.add_argument('--work-root', type=Path, required=True)
+    parser.add_argument('--scratch-root', type=Path,
+                        help='已预建的独立SSD转换目录；省略保持原HDD流程')
+    parser.add_argument('--scratch-min-free-gib', type=int, default=200)
+    parser.add_argument('--scratch-day-reserve-gib', type=int, default=64)
     parser.add_argument('--converter', type=Path, required=True)
     parser.add_argument('--api-url', default='http://127.0.0.1:5173/api/v1')
     parser.add_argument('--start', default='1900-01-01')
@@ -138,7 +334,8 @@ def main():
     if any(args.work_root.is_relative_to(p) or p.is_relative_to(args.work_root)
            for p in args.sources):
         parser.error('原始目录与工作目录不能包含彼此')
-    if args.min_free_gib < 1 or args.poll_seconds <= 0:
+    if (min(args.min_free_gib, args.scratch_min_free_gib, args.scratch_day_reserve_gib) < 1
+            or args.poll_seconds <= 0):
         parser.error('空间阈值和轮询间隔必须大于零')
     days = inventory(args.sources, iso(args.start), iso(args.end), args.duplicate_source)
     listing = [{'date': p.name, 'source': str(p), 'alternatives': list(p.alternatives)}
@@ -147,9 +344,10 @@ def main():
         print(json.dumps({'dates': len(days), 'first': days[0].name,
                           'last': days[-1].name, 'inventory': listing}, ensure_ascii=False))
         return
-    batch = ShenzhenBatch(args)
-    with (batch.root / 'batch.lock').open('a') as lock:
+    args.work_root.mkdir(parents=True, exist_ok=True)
+    with (args.work_root / 'batch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        batch = ShenzhenBatch(args)
         atomic_json(batch.root / 'inventory.json', listing)
         try:
             batch.run(days)

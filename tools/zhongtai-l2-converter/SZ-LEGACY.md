@@ -115,6 +115,8 @@ ETF申赎数量允许小数，保存float64；申赎笔数int64。
   --data-root /home/hhd_data/quantstone-data \
   --work-root /home/hhd_data/quantstone-data/imports/zhongtai_sz_depth_history \
   --converter /home/quantadmin/project/quantstone-data/tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
+  --scratch-root /mnt/ntfs_ssd/quantstone-cache/zhongtai_sz_depth_history \
+  --scratch-min-free-gib 200 --scratch-day-reserve-gib 64 \
   --workers 10 --min-free-gib 300 --run
 ```
 
@@ -124,3 +126,26 @@ API与来源优先顺序。workers允许调整。不要强杀Rust，也不要删
 成功转换报告持久化到reports/YYYYMMDD.json；102列、版本3、报告日期/行数验证后才拆分品种，
 正式导入仍需逐批审核全部文件。月底后管理界面可见股票/ETF两个目录导入任务。
 全历史范围以原始目录清单为准，最终报告缺口，不保证原始目录本身覆盖所有交易日。
+
+
+### SSD转换与HDD发布
+
+上述scratch-root需先创建为空目录，且不能包含原始数据目录或正式data-root；使用后由owner.json
+绑定当前work-root，恢复时必须使用同一路径，不得删除owner或借用其他批次目录。未传该选项
+保持旧HDD流程。配置路径不依赖磁盘设备名；本机选择sdd挂载点下独立quantstone-cache目录。
+
+完整join.tsv、GNU排序分片、sorted.tsv和最终Parquet都在SSD。成功转换后仅将两份Parquet及
+报告复制至HDD的converted/.YYYYMMDD.copying，复制并发固定1。写入时计算成品SHA-256，
+fsync后回读比较，再完成目录重命名；随后仍由现有HTTP扫描、审核和同盘move发布。
+不对原始压缩包或排序中间文件额外计算SHA，不修改Catalog的未计算SHA约定。
+
+SSD保留成品至股票/ETF两侧均有Catalog分区，且正式文件与复制凭据字节摘要一致后才清理。
+reports/及transfers/保留审计；其他任务的同日不同内容不会触发清理。复制中断的.copying可由
+同一批次重新复制，转换失败.partial仍拒绝自动覆盖；审核失败、磁盘不足保留SSD成品。
+已有HDD产物继续复用，切换前应通过STOP等在途日期收尾，不移动正在写入的临时文件。
+
+空间控制：HDD预留min-free-gib并加本次成品体积；SSD每启动一个日期在剩余空间中预留
+scratch-day-reserve-gib，并扣除其他在途日期预留，保留scratch-min-free-gib。64GiB是本机初始
+每日期容量预算，并非转换器硬配额或所有历史日期峰值保证；遇到更大日期需观察并调整。
+全局空间不足时停止投递并等待在途任务收尾；ENOSPC不发布半成品。失败现场须人工复核，
+不能靠删除原始包或任意清空cache恢复空间。

@@ -88,3 +88,184 @@ def test_cli_accepts_ten_workers_without_running(tmp_path):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['dates'] == 1
     assert not (tmp_path / 'data').exists()
+
+
+def ssd_batch(tmp_path):
+    obj = batch(tmp_path)
+    obj.args.scratch_root = tmp_path / 'ssd'
+    obj.args.scratch_root.mkdir()
+    obj.args.scratch_min_free_gib = 1
+    obj.args.scratch_day_reserve_gib = 1
+    return ShenzhenBatch(obj.args)
+
+
+def completed_sample(root, day='20140103'):
+    done = root / day[:6] / day
+    done.mkdir(parents=True)
+    schema = pa.schema([pa.field('record_no', pa.int64())]
+                       + [pa.field(f'f{i}', pa.int64()) for i in range(101)])
+    for kind in ('stock', 'etf'):
+        pq.write_table(pa.Table.from_arrays([pa.array([1])] * 102, schema=schema),
+                       done / f'l2_depth_{kind}.parquet')
+    (done / 'review.json').write_text(json.dumps({
+        'trade_date': day, 'schema_version': 3, 'kinds': ['stock', 'etf'], 'output_rows': [1, 1],
+    }))
+    return done
+
+
+def test_ssd_copy_resume_and_cleanup_only_after_verified_publication(tmp_path, monkeypatch):
+    import shutil
+
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    day = SourceDay(obj.args.source / '2014/01/03', '20140103')
+    monkeypatch.setattr('subprocess.run', lambda *a, **k: pytest.fail('不应重复转换'))
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    assert source.exists()
+    assert (obj.root / 'transfers/20140103.json').exists()
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    published = {'stock': [], 'etf': []}
+    obj.api = SimpleNamespace(call=lambda path: published['stock' if '.stock.' in path else 'etf'])
+    for kind in ('stock', 'etf'):
+        obj.cleanup_published('201401')
+        assert source.exists()
+        file = obj.root / f'201401/{kind}/20140103/l2_depth_{kind}.parquet'
+        target = obj.args.data_root / f'datasets/{kind}/2014-01-03/data.parquet'
+        target.parent.mkdir(parents=True)
+        shutil.move(file, target)
+        published[kind] = [{'partition_key': '2014-01-03',
+                            'file_path': str(target.relative_to(obj.args.data_root)),
+                            'size_bytes': target.stat().st_size}]
+    obj.cleanup_published('201401')
+    assert not source.exists()
+    assert (obj.root / 'reports/20140103.json').is_file()
+    assert (obj.root / 'transfers/20140103.json').is_file()
+
+
+def test_ssd_failed_copy_keeps_source_and_retries_without_conversion(tmp_path, monkeypatch):
+    import quantstone_data.converters.zhongtai_sz_history as module
+
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    day = SourceDay(obj.args.source, '20140103')
+    real_digest = module.file_digest
+    monkeypatch.setattr(module, 'file_digest', lambda path: 'bad')
+    with pytest.raises(RuntimeError, match='校验失败'):
+        obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    assert source.exists()
+    assert not (obj.root / '201401/stock/20140103').exists()
+    monkeypatch.setattr(module, 'file_digest', real_digest)
+    monkeypatch.setattr('subprocess.run', lambda *a, **k: pytest.fail('不应重复转换'))
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    assert (obj.root / '201401/stock/20140103/l2_depth_stock.parquet').is_file()
+
+
+def test_ssd_conflicting_catalog_does_not_delete_source(tmp_path):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    bad = obj.args.data_root / 'bad.parquet'
+    bad.write_bytes(b'bad')
+    obj.api = SimpleNamespace(call=lambda path: [
+        {'partition_key': '2014-01-03', 'file_path': 'bad.parquet'}])
+    with pytest.raises(RuntimeError, match='拒绝清理'):
+        obj.cleanup_published('201401')
+    assert (source / 'l2_depth_stock.parquet').is_file()
+    assert (source / 'l2_depth_etf.parquet').is_file()
+
+
+def test_ssd_space_reservations_and_path_resume_guards(tmp_path, monkeypatch):
+    obj = ssd_batch(tmp_path)
+    monkeypatch.setattr('shutil.disk_usage', lambda path: SimpleNamespace(free=3 * 1024**3))
+    with obj.scratch_space():
+        with obj.scratch_space():
+            with pytest.raises(RuntimeError, match='SSD剩余空间'):
+                with obj.scratch_space():
+                    pytest.fail('不能接第三个任务')
+    assert obj.reserved == 0
+    obj.save('paused')
+    obj.args.scratch_root = None
+    with pytest.raises(ValueError, match='scratch-root'):
+        ShenzhenBatch(obj.args)
+
+
+def test_ssd_legacy_partial_is_not_silently_reconverted(tmp_path, monkeypatch):
+    obj = ssd_batch(tmp_path)
+    old = obj.root / '201401/converted/.20140103.partial'
+    old.mkdir(parents=True)
+    monkeypatch.setattr('subprocess.run', lambda *a, **k: pytest.fail('不应重新转换'))
+    with pytest.raises(ValueError, match='HDD存在中断'):
+        obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    assert old.exists()
+
+
+def test_ssd_resume_after_outputs_moved_before_metadata_archived(tmp_path, monkeypatch):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    target = obj.root / '201401/converted/20140103'
+    obj.copy_completed(source, target, '20140103')
+    for kind in ('stock', 'etf'):
+        dest = obj.root / f'201401/{kind}/20140103/l2_depth_{kind}.parquet'
+        dest.parent.mkdir(parents=True)
+        (target / dest.name).rename(dest)
+    monkeypatch.setattr('subprocess.run', lambda *a, **k: pytest.fail('不应重新转换'))
+    obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    assert not target.exists()
+    assert (obj.root / 'transfers/20140103.json').exists()
+
+
+def test_ssd_low_hdd_space_keeps_complete_output(tmp_path, monkeypatch):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    monkeypatch.setattr('shutil.disk_usage', lambda path: SimpleNamespace(
+        free=(100 if path == obj.scratch else 0) * 1024**3))
+    with pytest.raises(RuntimeError, match='HDD空间不足'):
+        obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    assert (source / 'l2_depth_stock.parquet').exists()
+    assert not (obj.root / '201401/stock').exists()
+
+
+def test_ssd_rejects_source_overlap_and_other_batch_owner(tmp_path):
+    obj = batch(tmp_path)
+    obj.args.scratch_root = obj.args.source / 'cache'
+    with pytest.raises(ValueError, match='互相包含'):
+        ShenzhenBatch(obj.args)
+    scratch = tmp_path / 'ssd'
+    scratch.mkdir()
+    (scratch / 'owner.json').write_text('{"work_root":"/another/batch"}')
+    obj.args.scratch_root = scratch
+    with pytest.raises(ValueError, match='其他批次'):
+        ShenzhenBatch(obj.args)
+
+
+def test_ssd_copy_queue_is_serial(tmp_path, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    obj = ssd_batch(tmp_path)
+    for d in ('20140103', '20140106'):
+        completed_sample(obj.scratch, d)
+    entered, release = threading.Event(), threading.Event()
+    count = 0
+    original = obj.copy_completed
+
+    def copy(*args):
+        nonlocal count
+        count += 1
+        if count == 1:
+            entered.set()
+            assert release.wait(5)
+        return original(*args)
+
+    monkeypatch.setattr(obj, 'copy_completed', copy)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(obj.prepare_day, SourceDay(obj.args.source, '20140103'),
+                            {'stock': set(), 'etf': set()})
+        assert entered.wait(5)
+        second = pool.submit(obj.prepare_day, SourceDay(obj.args.source, '20140106'),
+                             {'stock': set(), 'etf': set()})
+        assert count == 1
+        release.set()
+        first.result()
+        second.result()
+    assert count == 2
