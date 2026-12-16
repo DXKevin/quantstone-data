@@ -83,7 +83,7 @@ def test_cli_accepts_ten_workers_without_running(tmp_path):
         sys.executable, '-m', 'quantstone_data.converters.zhongtai_sz_history',
         '--source', str(tmp_path / 'raw'), '--data-root', str(tmp_path / 'data'),
         '--work-root', str(tmp_path / 'data/imports/history'),
-        '--converter', str(tmp_path / 'converter'), '--workers', '10',
+        '--converter', str(tmp_path / 'converter'), '--workers', '10', '--defer-review',
     ], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['dates'] == 1
@@ -269,3 +269,113 @@ def test_ssd_copy_queue_is_serial(tmp_path, monkeypatch):
         first.result()
         second.result()
     assert count == 2
+
+
+def test_deferred_review_converts_all_months_before_import(tmp_path, monkeypatch):
+    obj = batch(tmp_path)
+    obj.args.defer_review = True
+    days = [SourceDay(obj.args.source, d) for d in ['20140103', '20140203']]
+    events = []
+    published = {k: set() for k in ('stock', 'etf')}
+    monkeypatch.setattr(obj, 'recover_jobs', lambda m, k: events.append(('recover', m, k)))
+    monkeypatch.setattr(obj, 'published', lambda k: published[k])
+    monkeypatch.setattr(obj, 'prepare_day', lambda d, p: events.append(('convert', d.name)))
+
+    def publish(month, kind):
+        events.append(('import', month, kind))
+        published[kind].add(month[:4] + '-' + month[4:] + '-03')
+
+    monkeypatch.setattr(obj, 'import_month', publish)
+    obj.run(days)
+    assert max(i for i, e in enumerate(events) if e[0] == 'convert') < min(
+        i for i, e in enumerate(events) if e[0] == 'import')
+    assert obj.state['status'] == 'completed'
+    assert obj.state['review_mode'] == 'after_conversion'
+    assert obj.state['missing'] == {'stock': [], 'etf': []}
+
+
+def test_deferred_stop_never_starts_review(tmp_path, monkeypatch):
+    obj = batch(tmp_path)
+    obj.args.defer_review = True
+    monkeypatch.setattr(obj, 'recover_jobs', lambda *a: None)
+    monkeypatch.setattr(obj, 'published', lambda k: set())
+    monkeypatch.setattr(obj, 'prepare_month', lambda *a: (obj.root / 'STOP').touch())
+    monkeypatch.setattr(obj, 'import_month', lambda *a: pytest.fail('暂停后不得导入'))
+    with pytest.raises(InterruptedError):
+        obj.run([SourceDay(obj.args.source, '20140103')])
+
+
+def test_deferred_staging_releases_nvme_and_resumes_without_conversion(tmp_path, monkeypatch):
+    obj = ssd_batch(tmp_path)
+    obj.args.defer_review = True
+    source = completed_sample(obj.scratch)
+    day = SourceDay(obj.args.source, '20140103')
+    monkeypatch.setattr('subprocess.run', lambda *a, **k: pytest.fail('不应重新转换'))
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    assert not source.exists()
+    for kind in ('stock', 'etf'):
+        assert (obj.root / f'201401/{kind}/20140103/l2_depth_{kind}.parquet').is_file()
+    assert (obj.root / 'reports/20140103.json').exists()
+    assert (obj.root / 'transfers/20140103.json').exists()
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+
+
+@pytest.mark.parametrize('damage', ['missing', 'corrupt', 'unexpected'])
+def test_deferred_cleanup_preserves_nvme_on_uncertain_hdd(tmp_path, damage):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    target = obj.root / '201401/etf/20140103/l2_depth_etf.parquet'
+    obj.api = SimpleNamespace(call=lambda path: [])
+    if damage == 'missing':
+        target.unlink()
+    elif damage == 'corrupt':
+        target.write_bytes(b'bad')
+    else:
+        (source / 'unknown').touch()
+    with pytest.raises(RuntimeError):
+        obj.cleanup_staged('20140103')
+    assert (source / 'l2_depth_stock.parquet').exists()
+    assert (source / 'l2_depth_etf.parquet').exists()
+
+
+def test_deferred_cleanup_resumes_partial_cleanup(tmp_path):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    obj.prepare_day(SourceDay(obj.args.source, '20140103'), {'stock': set(), 'etf': set()})
+    (source / 'l2_depth_stock.parquet').unlink()
+    obj.cleanup_staged('20140103')
+    assert not source.exists()
+
+
+def test_deferred_disk_failure_stops_before_review(tmp_path, monkeypatch):
+    obj = batch(tmp_path)
+    obj.args.defer_review = True
+    monkeypatch.setattr(obj, 'recover_jobs', lambda *a: None)
+    monkeypatch.setattr(obj, 'published', lambda k: set())
+    monkeypatch.setattr(obj, 'import_month', lambda *a: pytest.fail('磁盘错误后不得导入'))
+
+    def fail(*args):
+        raise RuntimeError('HDD空间不足')
+
+    monkeypatch.setattr(obj, 'prepare_day', fail)
+    with pytest.raises(RuntimeError, match='HDD空间不足'):
+        obj.run([SourceDay(obj.args.source, '20140103')])
+
+
+def test_deferred_switch_with_one_side_already_published(tmp_path):
+    obj = ssd_batch(tmp_path)
+    source = completed_sample(obj.scratch)
+    day = SourceDay(obj.args.source, '20140103')
+    obj.prepare_day(day, {'stock': set(), 'etf': set()})
+    staged = obj.root / '201401/stock/20140103/l2_depth_stock.parquet'
+    final = obj.args.data_root / 'datasets/stock/2014-01-03/data.parquet'
+    final.parent.mkdir(parents=True)
+    staged.rename(final)
+    obj.api = SimpleNamespace(call=lambda path: [{
+        'partition_key': '2014-01-03', 'file_path': str(final.relative_to(obj.args.data_root))}])
+    obj.args.defer_review = True
+    obj.prepare_day(day, {'stock': {'2014-01-03'}, 'etf': set()})
+    assert not source.exists()
+    assert final.is_file()
+    assert (obj.root / '201401/etf/20140103/l2_depth_etf.parquet').is_file()

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from .zhongtai_sh_history import Batch, atomic_json, iso
+from .zhongtai_sh_history import KINDS, Batch, atomic_json, iso
 
 
 @dataclass(frozen=True)
@@ -158,6 +158,9 @@ class ShenzhenBatch(Batch):
         super().prepare_day(source, published)
         if completed.exists() and not any(completed.glob('*.parquet')):
             self.finish_completed(completed, day)
+        if getattr(self.args, 'defer_review', False):
+            with self.copy_lock:
+                self.cleanup_staged(day)
 
     def copy_completed(self, source, target, day):
         """只复制最终小得多的成品；中断复制可重做，转换半成品不自动清除。"""
@@ -197,6 +200,82 @@ class ShenzhenBatch(Batch):
         self.validate_completed(temporary, day)
         temporary.rename(target)
         sync_directory(target.parent)
+
+    def cleanup_staged(self, day):
+        """延后审核时只删除有完整、持久化HDD副本的NVMe成品。"""
+        if not self.scratch:
+            return
+        source = self.scratch / day[:6] / day
+        receipt_path = self.root / 'transfers' / f'{day}.json'
+        if not source.exists() or not receipt_path.exists():
+            return
+        receipt = json.loads(receipt_path.read_text())
+        names = {f'l2_depth_{k}.parquet' for k in KINDS}
+        if receipt.get('source') != str(source) or set(receipt.get('files', {})) != names:
+            raise RuntimeError('暂存清理凭据不一致，保留NVMe成品')
+        allowed = names | {'review.json'}
+        if source.is_symlink() or any(p.is_symlink() or p.name not in allowed
+                                     for p in source.iterdir()):
+            raise RuntimeError('NVMe目录存在未知文件，拒绝清理')
+        for kind in KINDS:
+            name = f'l2_depth_{kind}.parquet'
+            expected = receipt['files'][name]
+            dest = self.root / day[:6] / kind / day / name
+            if not dest.exists():
+                dest = self.root / day[:6] / 'retained' / day / name
+            if not dest.exists():
+                # 切换时可能一侧已发布、另一侧仍暂存；核对正式文件而非重新转换。
+                entries = self.api.call(
+                    f'/catalog/partitions?dataset_id={self.dataset_id(kind)}')
+                entry = next((e for e in entries if e['partition_key'] == iso(day)), None)
+                if entry:
+                    dest = self.args.data_root / entry['file_path']
+            if (not dest.resolve().is_relative_to(self.args.data_root.resolve())
+                    or not dest.is_file()
+                    or dest.stat().st_size != expected['size']
+                    or file_digest(dest) != expected['sha256']):
+                raise RuntimeError('HDD暂存文件缺失或校验不符，保留NVMe成品')
+            local = source / name
+            if local.exists() and file_digest(local) != expected['sha256']:
+                raise RuntimeError('NVMe成品已改变，拒绝清理')
+            # 跨盘复制已fsync文件；确保拆分后的目录项和凭据也持久化。
+            for directory in (dest.parent, dest.parent.parent, dest.parent.parent.parent):
+                sync_directory(directory)
+        for directory in (self.root / 'reports', self.root / 'transfers', self.root):
+            sync_directory(directory)
+        for name in allowed:
+            (source / name).unlink(missing_ok=True)
+        source.rmdir()
+        sync_directory(source.parent)
+        self.save('scratch_staged_cleaned', current_date=iso(day))
+
+    def run(self, days):
+        if not getattr(self.args, 'defer_review', False):
+            return super().run(days)
+        self.save('running', total_dates=len(days), first=iso(days[0].name),
+                  last=iso(days[-1].name), workers=self.args.workers, active_dates=[],
+                  review_mode='after_conversion', phase='conversion')
+        months = sorted({day.name[:6] for day in days})
+        # 切换/续跑先认领已有导入，不与正在移动的文件竞争；不创建新导入任务。
+        for month in months:
+            self.check_stop()
+            for kind in KINDS:
+                self.recover_jobs(month, kind)
+            self.cleanup_published(month)
+        published = {k: self.published(k) for k in KINDS}
+        # 全日期共用动态worker池，不在月底停下来等待审核。
+        self.prepare_month(days, published)
+        self.check_stop()
+        self.save('conversion_finished', phase='review')
+        for month in months:
+            self.check_stop()
+            for kind in KINDS:
+                self.import_month(month, kind)
+        published = {k: self.published(k) for k in KINDS}
+        missing = {k: [iso(p.name) for p in days if iso(p.name) not in published[k]]
+                   for k in KINDS}
+        self.save('finished_with_gaps' if any(missing.values()) else 'completed',
+                  phase='finished', missing=missing)
 
     def cleanup_published(self, month):
         if not self.scratch:
@@ -323,6 +402,8 @@ def main():
     parser.add_argument('--workers', type=int, choices=(1, 2, 4, 8, 10), default=1)
     parser.add_argument('--min-free-gib', type=int, default=300)
     parser.add_argument('--poll-seconds', type=float, default=5)
+    parser.add_argument('--defer-review', action='store_true',
+                        help='先转换全部日期并校验暂存到HDD，再按月审核入库；释放已校验的NVMe副本')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
     args.sources = [p.resolve() for p in args.source]

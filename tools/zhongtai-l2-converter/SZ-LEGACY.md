@@ -167,3 +167,13 @@ invalid_generated_examples最多10条来源行号/代码/原值。这里不包�
 临时盘必须用 `findmnt` / `lsblk` 核对实际设备。服务器 `/mnt/ntfs_ssd` 实际是 USB 机械硬盘；
 2026-12-16 已授权改用 `/home/quantadmin/project/quantstone-data/var/cache/zhongtai_sz_depth_history`（NVMe）。
 变更已有批次 scratch-root 必须先停服务、备份状态、核查待发布成品并保留中断现场，不能直接改参数。
+
+### 先全历史转换，再审核
+
+在上面的正式命令追加`--defer-review`：所有日期在同一个worker池连续转换，结束后自动按月
+审核入库，不在每个月底停转换等待审核。已在执行/待执行的旧导入先恢复收尾，再进入转换阶段。
+每日Parquet仍立即复制到HDD；确认两份暂存文件的SHA及持久化凭据后释放NVMe副本。
+转换完成但尚未审核的数据不会出现在Catalog。原始压缩包、HDD转换报告和复制凭据保留。
+空间不足（HDD保留300GiB、NVMe保留200GiB及每worker预算64GiB）会安全停止；
+必须按实际启动参数为准，不保证当前剩余容量一定足够所有年份。失败日期会保留并在最终缺口报告中显示。
+切换须先创建work-root/STOP并等原批次退出，移除STOP后用原参数追加此开关续跑。
