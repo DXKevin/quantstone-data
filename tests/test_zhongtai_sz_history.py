@@ -454,3 +454,23 @@ def test_explicit_sort_buffer_forwarded(tmp_path):
     day = SourceDay(obj.args.source / '2020/0102', '20200102')
     assert obj.converter_command(day, Path('/out')) == [
         str(obj.args.converter), str(day.path), day.name, '/out', '4096']
+
+
+def test_memory_mode_command_and_machine_budget(tmp_path):
+    from quantstone_data.converters.zhongtai_sz_history import check_memory_budget
+
+    obj = batch(tmp_path)
+    obj.args.memory_mib = 16384
+    obj.args.sort_buffer_mib = 4096
+    day = SourceDay(obj.args.source / '2020/0102', '20200102')
+    assert obj.converter_command(day, Path('/out')) == [
+        str(obj.args.converter), str(day.path), day.name, '/out', '--memory-mib', '16384']
+    mem = tmp_path / 'meminfo'
+    mem.write_text(f'MemTotal: {91 * 1024**2} kB\nMemAvailable: {82 * 1024**2} kB\n')
+    check_memory_budget(2, 16384, mem)
+    check_memory_budget(3, 18432, mem)
+    with pytest.raises(ValueError, match='预算过大'):
+        check_memory_budget(10, 16384, mem)
+    mem.write_text(f'MemTotal: {91 * 1024**2} kB\nMemAvailable: {20 * 1024**2} kB\n')
+    with pytest.raises(ValueError, match='预算过大'):
+        check_memory_budget(2, 16384, mem)

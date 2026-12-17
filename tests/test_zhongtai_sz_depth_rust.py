@@ -17,6 +17,20 @@ pytestmark = pytest.mark.skipif(
 DAY = "20140102"
 
 
+@pytest.fixture(params=['external', 'memory'], autouse=True)
+def sort_mode(request, monkeypatch):
+    original = subprocess.run
+
+    def execute(command, *args, **kwargs):
+        if (request.param == 'memory' and isinstance(command, list)
+                and len(command) == 4 and str(command[0]) == str(BIN)):
+            command = [*command, '--memory-mib', '64']
+        return original(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, 'run', execute)
+    return request.param
+
+
 def base(code="000001", send="93001", generated="93000000"):
     return [DAY, send, code, generated, "10", "11", "12", "999999.999", "11.5",
             "2", "100", "1150", "0", "20", "21", "N", "200", "11.6", "300", "11.4"]
@@ -603,3 +617,42 @@ def test_sort_buffer_changes_memory_only(tmp_path):
                                 capture_output=True, text=True)
         assert result.returncode != 0
         assert not output.exists()
+
+
+def test_memory_budget_fails_without_intermediate_files(tmp_path):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base()])
+    pack(source, 'SNAPSHOTDW', [depth()])
+    output = tmp_path / 'out'
+    result = subprocess.run([str(BIN), str(source), DAY, str(output), '--memory-mib', '1'],
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+    assert '预算不足' in result.stderr
+    assert not (output / DAY).exists()
+    partial = output / f'.{DAY}.partial'
+    assert sorted(p.name for p in partial.iterdir()) == ['error.txt']
+
+
+def test_memory_and_disk_outputs_identical(tmp_path):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base('159902'), base(send='93002'), base()])
+    pack(source, 'SNAPSHOTDW', [depth(), depth('159902'), depth('000003')])
+    reports = []
+    for name, options in [('external', ['256']), ('memory', ['--memory-mib', '64'])]:
+        output = tmp_path / name
+        result = subprocess.run([str(BIN), str(source), DAY, str(output), *options],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        report = json.loads((output / DAY / 'review.json').read_text())
+        assert report['sort_mode'] == name
+        reports.append(report)
+        assert sorted(p.name for p in (output / DAY).iterdir()) == [
+            'l2_depth_etf.parquet', 'l2_depth_stock.parquet', 'review.json']
+    for key in ['counts', 'output_rows', 'inputs', 'deduplicated_sources', 'sort_keys']:
+        assert reports[0][key] == reports[1][key]
+    for kind in ('stock', 'etf'):
+        filename = f'l2_depth_{kind}.parquet'
+        assert (tmp_path / 'external' / DAY / filename).read_bytes() == (
+            tmp_path / 'memory' / DAY / filename).read_bytes()

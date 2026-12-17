@@ -1,4 +1,4 @@
-//! 深市新旧版：有界外部排序、严格一对一full outer join，原始包只读。
+//! 深市新旧版：内存索引/有界外部排序、严格一对一full outer join，原始包只读。
 use anyhow::{bail, ensure, Context, Result};
 use arrow_array::{builder::*, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
@@ -341,7 +341,7 @@ fn stage(
     side: usize,
     day: &str,
     file_id: usize,
-    out: &mut impl Write,
+    out: &mut impl FnMut(Index, &str) -> Result<()>,
 ) -> Result<Value> {
     let mut p = Process(
         Command::new("7z")
@@ -459,9 +459,19 @@ fn stage(
         } else {
             raw
         };
-        writeln!(
-            out,
-            "{code}\t{first:017}\t{second:017}\t{side}\t{file_id}\t{rows}\t{raw}"
+        out(
+            Index {
+                code: code.parse()?,
+                first,
+                second,
+                side: side as u32,
+                file: file_id as u32,
+                line: rows,
+                chunk: 0,
+                offset: 0,
+                len: 0,
+            },
+            raw,
         )?;
         selected[k] += 1;
     }
@@ -480,6 +490,113 @@ fn stage(
     Ok(
         json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"width":width,"invalid_generated_time":invalid_generated,"invalid_generated_examples":invalid_examples,"cross_day_send_time":cross_day_send,"padded_empty_offer_queue":padded_empty_queue}),
     )
+}
+// 原始文本按块连续保存，仅排序紧凑索引；不为每个字段分配String。
+#[derive(Clone, Copy)]
+struct Index {
+    first: u64,
+    second: u64,
+    line: u64,
+    code: u32,
+    side: u32,
+    file: u32,
+    chunk: u32,
+    offset: u32,
+    len: u32,
+}
+impl Index {
+    fn key(&self) -> (u32, u64, u64, u32, u32, u64) {
+        (
+            self.code,
+            self.first,
+            self.second,
+            self.side,
+            self.file,
+            self.line,
+        )
+    }
+}
+struct MemoryRows {
+    chunks: Vec<Vec<u8>>,
+    index: Vec<Index>,
+    budget: usize,
+    text_capacity: usize,
+    position: usize,
+}
+impl MemoryRows {
+    fn new(budget: usize) -> Self {
+        Self {
+            chunks: Vec::new(),
+            index: Vec::new(),
+            budget,
+            text_capacity: 0,
+            position: 0,
+        }
+    }
+    fn push(&mut self, mut row: Index, raw: &str) -> Result<()> {
+        const CHUNK: usize = 8 * 1024 * 1024;
+        const INDEX_GROW: usize = 65536;
+        let need_chunk = self
+            .chunks
+            .last()
+            .is_none_or(|c| c.capacity() - c.len() < raw.len());
+        let chunk_size = if need_chunk { CHUNK.max(raw.len()) } else { 0 };
+        let grow = if self.index.len() == self.index.capacity() {
+            INDEX_GROW
+        } else {
+            0
+        };
+        let new_index_bytes = (self.index.capacity() + grow) * std::mem::size_of::<Index>();
+        // 扩容时旧索引可能仍在；预算保守包含这段瞬时额外占用。
+        let realloc_bytes = if grow > 0 {
+            self.index.capacity() * std::mem::size_of::<Index>()
+        } else {
+            0
+        };
+        ensure!(
+            self.text_capacity + chunk_size + new_index_bytes + realloc_bytes <= self.budget,
+            "内存排序工作区预算不足：拒绝继续，不落盘回退；请减少并发并提高memory-mib"
+        );
+        if grow > 0 {
+            self.index.try_reserve_exact(grow)?;
+        }
+        if need_chunk {
+            let mut chunk = Vec::new();
+            chunk.try_reserve_exact(chunk_size)?;
+            self.text_capacity += chunk.capacity();
+            self.chunks.push(chunk);
+        }
+        row.chunk = (self.chunks.len() - 1).try_into()?;
+        let chunk = self.chunks.last_mut().unwrap();
+        row.offset = chunk.len().try_into()?;
+        row.len = raw.len().try_into()?;
+        chunk.extend_from_slice(raw.as_bytes());
+        self.index.push(row);
+        Ok(())
+    }
+    fn allocated_bytes(&self) -> usize {
+        self.text_capacity + self.index.capacity() * std::mem::size_of::<Index>()
+    }
+}
+impl Iterator for MemoryRows {
+    type Item = Result<Row>;
+    fn next(&mut self) -> Option<Self::Item> {
+        let i = *self.index.get(self.position)?;
+        self.position += 1;
+        let raw =
+            &self.chunks[i.chunk as usize][i.offset as usize..(i.offset as usize + i.len as usize)];
+        Some(
+            std::str::from_utf8(raw)
+                .map_err(anyhow::Error::from)
+                .map(|raw| Row {
+                    key: (format!("{:06}", i.code), i.first, i.second),
+                    side: i.side as usize,
+                    file: i.file as usize,
+                    line: i.line,
+                    values: raw.split('\t').map(str::to_owned).collect(),
+                }),
+        )
+    }
 }
 #[derive(Debug)]
 struct Row {
@@ -650,7 +767,13 @@ fn emit(
     stats[k][status] += 1;
     Ok(())
 }
-fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Result<()> {
+fn convert(
+    source: &Path,
+    day: &str,
+    root: &Path,
+    sort_buffer_mib: u64,
+    memory_mib: Option<usize>,
+) -> Result<()> {
     let d = date(day)?;
     let modern = day >= "20160509";
     let source = source.canonicalize()?;
@@ -680,38 +803,76 @@ fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Resul
     let tmp = root.join(format!(".{day}.partial"));
     fs::create_dir(&tmp).context("临时目录已存在，请先检查失败记录")?;
     let result = (|| -> Result<()> {
-        let mut w = BufWriter::with_capacity(1024 * 1024, File::create_new(tmp.join("join.tsv"))?);
         let mut input_stats = Vec::new();
-        for (i, p) in files.iter().enumerate() {
-            input_stats.push(stage(p, usize::from(i >= split), day, i, &mut w)?);
-        }
-        w.flush()?;
-        drop(w);
-        eprintln!("开始有界外部排序（{sort_buffer_mib}MiB缓冲）");
-        let sort_buffer = format!("{sort_buffer_mib}M");
-        let status = Command::new("sort")
-            .env("LC_ALL", "C")
-            .args([
-                "--parallel=1",
-                "-S",
-                &sort_buffer,
-                "-t",
-                "\t",
-                "-k1,1",
-                "-k2,2",
-                "-k3,3",
-                "-k4,4",
-                "-k5,5n",
-                "-k6,6n",
-            ])
-            .arg("-T")
-            .arg(&tmp)
-            .arg("-o")
-            .arg(tmp.join("sorted.tsv"))
-            .arg(tmp.join("join.tsv"))
-            .status()?;
-        ensure!(status.success(), "外部排序失败");
-        fs::remove_file(tmp.join("join.tsv"))?;
+        let mut memory_allocated_bytes = None;
+        let input: Box<dyn Iterator<Item = Result<Row>>> = if let Some(mib) = memory_mib {
+            let mut rows = MemoryRows::new(mib.checked_mul(1024 * 1024).context("内存预算溢出")?);
+            for (i, p) in files.iter().enumerate() {
+                input_stats.push(stage(
+                    p,
+                    usize::from(i >= split),
+                    day,
+                    i,
+                    &mut |row, raw| rows.push(row, raw),
+                )?);
+            }
+            memory_allocated_bytes = Some(rows.allocated_bytes());
+            eprintln!(
+                "开始内存索引排序：{}行，工作区{}MiB",
+                rows.index.len(),
+                rows.allocated_bytes() / 1024 / 1024
+            );
+            rows.index.sort_unstable_by_key(Index::key);
+            Box::new(rows)
+        } else {
+            let mut w =
+                BufWriter::with_capacity(1024 * 1024, File::create_new(tmp.join("join.tsv"))?);
+            for (i, p) in files.iter().enumerate() {
+                input_stats.push(stage(
+                    p,
+                    usize::from(i >= split),
+                    day,
+                    i,
+                    &mut |row: Index, raw: &str| {
+                        writeln!(
+                            w,
+                            "{:06}\t{:017}\t{:017}\t{}\t{}\t{}\t{}",
+                            row.code, row.first, row.second, row.side, row.file, row.line, raw
+                        )?;
+                        Ok(())
+                    },
+                )?);
+            }
+            w.flush()?;
+            drop(w);
+            eprintln!("开始有界外部排序（{sort_buffer_mib}MiB缓冲）");
+            let sort_buffer = format!("{sort_buffer_mib}M");
+            let status = Command::new("sort")
+                .env("LC_ALL", "C")
+                .args([
+                    "--parallel=1",
+                    "-S",
+                    &sort_buffer,
+                    "-t",
+                    "\t",
+                    "-k1,1",
+                    "-k2,2",
+                    "-k3,3",
+                    "-k4,4",
+                    "-k5,5n",
+                    "-k6,6n",
+                ])
+                .arg("-T")
+                .arg(&tmp)
+                .arg("-o")
+                .arg(tmp.join("sorted.tsv"))
+                .arg(tmp.join("join.tsv"))
+                .status()?;
+            ensure!(status.success(), "外部排序失败");
+            fs::remove_file(tmp.join("join.tsv"))?;
+            let reader = BufReader::with_capacity(1024 * 1024, File::open(tmp.join("sorted.tsv"))?);
+            Box::new(reader.lines().map(|line| staged(&line?)))
+        };
         let mut outputs = vec![
             Output::new(&tmp.join("l2_depth_stock.parquet"))?,
             Output::new(&tmp.join("l2_depth_etf.parquet"))?,
@@ -721,9 +882,8 @@ fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Resul
         let mut duplicates = [[0u64; 2]; 2]; // kind / side
         let mut duplicate_sources = Vec::new();
         let mut count = 0u64;
-        let input = BufReader::with_capacity(1024 * 1024, File::open(tmp.join("sorted.tsv"))?);
-        for line in input.lines() {
-            let row = staged(&line?)?;
+        for row in input {
+            let row = row?;
             if let Some(prev) = group.first() {
                 ensure!(prev.key <= row.key, "排序顺序异常");
                 if prev.key != row.key {
@@ -785,10 +945,12 @@ fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Resul
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
         let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,
-            "sort_buffer_mib":sort_buffer_mib,"duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
+            "sort_mode":if memory_mib.is_some() {"memory"} else {"external"},"memory_budget_mib":memory_mib,"memory_allocated_bytes":memory_allocated_bytes,"sort_buffer_mib":sort_buffer_mib,"duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
             "verified_duplicate_archives":files.iter().filter(|p| p.extension().is_some_and(|e| e == "7z") && PathBuf::from(format!("{}.001",p.display())).exists()).collect::<Vec<_>>(),"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
-        fs::remove_file(tmp.join("sorted.tsv"))?;
+        if memory_mib.is_none() {
+            fs::remove_file(tmp.join("sorted.tsv"))?;
+        }
         fs::rename(&tmp, &target)?;
         eprintln!("完成：日期{day}，输出{rows:?}，去重{duplicates:?}；审计详见review.json");
         Ok(())
@@ -801,11 +963,21 @@ fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Resul
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
-        args.len() == 3 || args.len() == 4,
-        "用法：zhongtai-sz-depth-converter 原始日目录 YYYYMMDD 输出根目录 [排序缓冲MiB]"
+        args.len() == 3 || args.len() == 4 || (args.len() == 5 && args[3] == "--memory-mib"),
+        "用法：zhongtai-sz-depth-converter 原始日目录 YYYYMMDD 输出根目录 [排序缓冲MiB | --memory-mib 工作区预算MiB]"
+    );
+    let memory_mib = if args.len() == 5 {
+        Some(args[4].parse::<usize>()?)
+    } else {
+        None
+    };
+    ensure!(
+        memory_mib.is_none_or(|n| (1..=65536).contains(&n)),
+        "内存工作区必须为1至65536 MiB"
     );
     let sort_buffer_mib = args
         .get(3)
+        .filter(|_| memory_mib.is_none())
         .map(|s| s.parse::<u64>())
         .transpose()?
         .unwrap_or(256);
@@ -818,6 +990,7 @@ fn main() -> Result<()> {
         &args[1],
         Path::new(&args[2]),
         sort_buffer_mib,
+        memory_mib,
     )
 }
 #[cfg(test)]

@@ -70,6 +70,17 @@ def inventory(sources: list[Path], start: str, end: str,
     return [found[k] for k in sorted(found)]
 
 
+def check_memory_budget(workers: int, memory_mib: int,
+                        meminfo: Path = Path('/proc/meminfo')) -> None:
+    """启动预检，不能替代运行期限额；每worker额外预留2GiB解压/输出空间。"""
+    values = {key: int(value.split()[0]) for key, value in
+              (line.split(':', 1) for line in meminfo.read_text().splitlines())}
+    budget_kib = workers * (memory_mib + 2048) * 1024
+    available = min(values['MemTotal'] * 7 // 10, values['MemAvailable'] * 8 // 10)
+    if budget_kib > available:
+        raise ValueError('内存模式并发预算过大：请减少workers或memory-mib，保留系统内存余量')
+
+
 class ShenzhenBatch(Batch):
     scanner_key = 'zhongtai_l2_sz'
 
@@ -80,6 +91,7 @@ class ShenzhenBatch(Batch):
             raise ValueError('续跑原始目录清单与原批次不一致')
         self.state['sources'] = sources
         self.state['sort_buffer_mib'] = getattr(args, 'sort_buffer_mib', 256)
+        self.state['memory_mib'] = getattr(args, 'memory_mib', None)
         policy = args.duplicate_source
         if self.state.get('duplicate_source', policy) != policy:
             raise ValueError('续跑重复日期策略不一致')
@@ -372,6 +384,9 @@ class ShenzhenBatch(Batch):
 
     def converter_command(self, source, converted):
         command = [str(self.args.converter), str(source.path), source.name, str(converted)]
+        memory = getattr(self.args, 'memory_mib', None)
+        if memory is not None:
+            return [*command, '--memory-mib', str(memory)]
         buffer = getattr(self.args, 'sort_buffer_mib', None)
         if buffer is not None:
             command.append(str(buffer))
@@ -447,7 +462,9 @@ def main():
     parser.add_argument('--api-url', default='http://127.0.0.1:5173/api/v1')
     parser.add_argument('--start', default='1900-01-01')
     parser.add_argument('--end', default='2099-12-31')
-    parser.add_argument('--workers', type=int, choices=(1, 2, 4, 8, 10), default=1)
+    parser.add_argument('--workers', type=int, choices=(1, 2, 3, 4, 8, 10), default=1)
+    parser.add_argument('--memory-mib', type=int,
+                        help='全内存模式每worker文本/索引预算MiB；不生成中间TSV，另需解压和输出内存')
     parser.add_argument('--sort-buffer-mib', type=int, default=256,
                         help='每个worker的排序缓冲MiB；总预算=workers乘此值，另留系统内存')
     parser.add_argument('--min-free-gib', type=int, default=300)
@@ -458,6 +475,8 @@ def main():
                         help='与defer-review配合：转换结束后等部署就绪标记，再启动审核')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
+    if args.memory_mib is not None and not 1 <= args.memory_mib <= 65536:
+        parser.error('memory-mib必须为1至65536')
     if not 1 <= args.sort_buffer_mib <= 65536:
         parser.error('sort-buffer-mib必须为1至65536')
     if args.review_ready_file and not args.defer_review:
@@ -481,6 +500,8 @@ def main():
         print(json.dumps({'dates': len(days), 'first': days[0].name,
                           'last': days[-1].name, 'inventory': listing}, ensure_ascii=False))
         return
+    if args.memory_mib is not None:
+        check_memory_budget(args.workers, args.memory_mib)
     args.work_root.mkdir(parents=True, exist_ok=True)
     with (args.work_root / 'batch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

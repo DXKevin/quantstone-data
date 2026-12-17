@@ -2,11 +2,11 @@
 
 已支持旧版基础20列/档位50列，以及新版基础32/35/39列与档位55列，统一输出102列。
 字段说明见[字段说明](../../src/quantstone_data/converters/zhongtai_sz_depth_schema.json)。这是离线转换器，不是采集器；
-正式契约、扫描器及专用审核器已经接入，全历史编排仍待接入。此前76/101列为验证样本格式。
+正式契约、扫描器、专用审核器及全历史编排已经接入。此前76/101列为验证样本格式。
 
 ## 运行
 
-需系统Rust/Cargo、7z、GNU sort；无需增加Python包或Rust依赖。
+需系统Rust/Cargo、7z；外部排序模式另需GNU sort。无需增加Python包或Rust依赖。
 
 ```bash
 cargo build --release --manifest-path tools/zhongtai-l2-converter/Cargo.toml
@@ -23,6 +23,26 @@ tools/zhongtai-l2-converter/target/release/zhongtai-sz-depth-converter \
 单包混合宽度、未知布局、日期与布局不符均拒绝，不盲目补齐可能损坏的行。review逐包记录宽度。
 只处理A股代码000/001/002/003/300/301和ETF代码159；B股、LOF、债券等排除并计入报告，
 尚未覆盖其他品种。不要把当前名录当作历史硬过滤。
+
+## 全内存模式（2026-12-17）
+
+在单日命令末尾加`--memory-mib 18432`，即可用18 GiB文本/索引工作区预算进行内存排序。
+不生成join.tsv、sorted.tsv或sort临时段，也不启动GNU sort。7z通过管道解压，筛选后的
+原始行文本保存在8 MiB连续块里，每行用48字节索引保存键和位置；只排序索引，随后按键
+逐组合并，复用相同的字段转换、去重、审核前守恒检查和Parquet写入逻辑。
+只有最终Parquet与审计报告落在输出临时目录，全部成功后仍原子改名。
+
+预算包含文本块、索引容量及索引扩容时的保守瞬时余量；不包含7z、Parquet编码和异常审计
+等其他开销，因此不是整个进程RSS硬限制。超预算明确失败并保留error.txt，不自动落盘排序
+或发布不完整日期。改大预算前先减少并发；重试须先检查并归档失败partial，不覆盖残留。
+
+历史编排支持`--memory-mib 18432 --workers 3`，原外部模式参数仍兼容。启动前以Linux
+MemTotal的70%和MemAvailable的80%取较小值检查总预算，另外每worker预留2 GiB；
+内存检查不能保证启动后其他进程不增长。单日Rust命令不做全机并发预检，需调用者控制并发。
+本机91 GiB下3×18 GiB工作区+3×2 GiB余量=60 GiB，保留约31 GiB系统余量。
+
+报告增加sort_mode、memory_budget_mib、memory_allocated_bytes；内存模式的sort_buffer_mib
+不参与执行。已有数据Schema、物理排序、Catalog和SDK接口不变。
 
 ## 合并与时间
 
@@ -48,8 +68,9 @@ review.json记录每侧去重数量、保留/移除来源及传输时间；行�
 
 ## 存储、安全和核验
 
-Rust流式读取全部包，并检查7z退出状态。选中行写日期.partial里的临时TSV，经GNU sort用
-256MiB排序缓冲和单线程排序，临时文件也在该日期目录；随后最多保留2条关联候选，按批写Arrow。
+两种模式均完整读取全部包并检查7z退出状态。外部模式将选中行写日期.partial里的临时TSV，
+经GNU sort用可配置缓冲（单日默认256 MiB）和单线程排序，临时文件也在该日期目录；
+内存模式不写中间文本。两种模式合并阶段最多保留2条关联候选，按批写Arrow。
 旧版按symbol、send_time、原始生成时间数值排序；新版按symbol、generated_time排序。
 两者都把同一证券的当日记录放在一起；旧版不能假定生成时间随每次字段变化而更新。每个品种每天一份Parquet，ZSTD3、
 262144行/组上限及256MiB行组字节阈值。排序缓冲256MiB不是整个进程总RSS硬上限。
