@@ -139,7 +139,7 @@ def test_repeated_page_fails_instead_of_publishing(tmp_path, monkeypatch):
     ],
 )
 def test_bad_response_is_not_silently_empty(body, monkeypatch):
-    monkeypatch.setattr(pcf, "post_json", lambda *args: body)
+    monkeypatch.setattr(pcf, "post_json", lambda *args, **kwargs: body)
     with pytest.raises(CollectionError):
         pcf._call_page("etf_sh_cons", "token", "20261211", 0, ["ts_code", "trade_date"])
 
@@ -147,7 +147,8 @@ def test_bad_response_is_not_silently_empty(body, monkeypatch):
 def test_request_uses_configured_url_and_date(monkeypatch):
     monkeypatch.setenv("TUSHARE_API_URL", "https://api.tushare.pro")
 
-    def post(provider, url, payload):
+    def post(provider, url, payload, *, timeout):
+        assert timeout == 15
         assert provider == "tushare" and url == "https://api.tushare.pro"
         assert payload["api_name"] == "etf_sz_cons"
         assert payload["params"] == {"trade_date": "20261211", "offset": 3000, "limit": 3000}
@@ -374,3 +375,53 @@ def test_range_cancel_retry_reuses_cache_and_publishes_daily(tmp_path, monkeypat
         rows = client.get(f"/api/v1/datasets/{c.id}/rows").json()["rows"]
         assert len(rows) == 4
         assert {r["trade_date"] for r in rows} == {"2026-12-11", "2026-12-14"}
+
+
+@pytest.mark.parametrize("api", ["etf_sh_cons", "etf_sz_cons"])
+def test_explicit_last_page_skips_empty_probe(api, monkeypatch):
+    offsets = []
+
+    def page(name, token, day, offset, fields, ts_code):
+        offsets.append(offset)
+        return pcf.PageRows([{**row_for(api), "ts_code": ts_code, "con_code": str(offset)}],
+                            has_more=offset == 0)
+
+    monkeypatch.setattr(pcf, "_call_page", page)
+    rows, pages = pcf._fetch_pages(api, "token", "2026-12-11", [], "510000.SH")
+    assert offsets == [0, 1]
+    assert len(rows) == pages == 2
+
+
+@pytest.mark.parametrize("flag", [None, "false", 0])
+def test_missing_or_invalid_page_flag_still_probes_empty_page(flag, monkeypatch):
+    offsets = []
+
+    def page(name, token, day, offset, fields, ts_code):
+        offsets.append(offset)
+        return pcf.PageRows([row_for("etf_sh_cons")] if offset == 0 else [], flag)
+
+    monkeypatch.setattr(pcf, "_call_page", page)
+    rows, _ = pcf._fetch_pages("etf_sh_cons", "token", "2026-12-11", [], "510000.SH")
+    assert len(rows) == 1
+    assert offsets == [0, 1]
+
+
+def test_empty_page_with_more_flag_is_rejected(monkeypatch):
+    monkeypatch.setattr(pcf, "post_json", lambda *args, **kwargs: {
+        "code": 0, "data": {"fields": [], "items": [], "has_more": True},
+    })
+    with pytest.raises(CollectionError, match="空页"):
+        pcf._request("etf_sh_cons", "token", {"trade_date": "20261211"}, [])
+
+
+def test_request_keeps_pagination_flag_and_history_timeout(monkeypatch):
+    def post(*args, timeout):
+        assert timeout == 60
+        return {"code": 0, "data": {
+            "fields": ["ts_code"], "items": [["510000.SH"]], "has_more": False,
+        }}
+
+    monkeypatch.setattr(pcf, "post_json", post)
+    rows = pcf._request("etf_sh_cons", "token", {"start_date": "20260101"}, ["ts_code"])
+    assert rows == [{"ts_code": "510000.SH"}]
+    assert rows.has_more is False

@@ -22,6 +22,14 @@ PAGE_SIZES = {name: 3000 if name.endswith("_cons") else 5000 for name in API_NAM
 MISSING_NUMBERS = {"", "-", "--", "N/A", "NULL", "None", "nan", "NaN"}
 
 
+class PageRows(list):
+    """兼容原有行列表，同时保留上游显式分页结束标志。"""
+
+    def __init__(self, rows, has_more=None):
+        super().__init__(rows)
+        self.has_more = has_more if isinstance(has_more, bool) else None
+
+
 def _request(api_name, token, params, fields):
     body = post_json(
         "tushare",
@@ -32,6 +40,8 @@ def _request(api_name, token, params, fields):
             "params": params,
             "fields": ",".join(fields),
         },
+        # 单日篮子的小请求不应占用接口槽等待一分钟；外层保留限频与退避重试。
+        timeout=15 if api_name.endswith("_cons") and params.get("trade_date") else 60,
     )
     if body.get("code") != 0:
         raise_api_error(body, f"TuShare {api_name} 接口调用失败")
@@ -46,7 +56,11 @@ def _request(api_name, token, params, fields):
         )
     if any(len(row) != len(returned) for row in items):
         raise CollectionError(f"{api_name} 返回行与字段数量不一致")
-    return [dict(zip(returned, row, strict=True)) for row in items]
+    if not items and data.get("has_more") is True:
+        raise CollectionError(f"{api_name} 返回空页但声明仍有下一页，拒绝发布不完整数据")
+    return PageRows(
+        [dict(zip(returned, row, strict=True)) for row in items], data.get("has_more")
+    )
 
 
 def _page_operation(api_name):
@@ -112,6 +126,8 @@ def _basket_codes(token, suffix):
                 raise CollectionError("ETF 基础清单代码缺失或分页重复，拒绝继续采集篮子")
             seen.update(keys)
             codes.update(code for code in keys if code.endswith(suffix))
+            if getattr(page, "has_more", None) is False:
+                break
             offset += len(page)
             if offset > 100000:
                 raise CollectionError("ETF 基础清单超过分页上限")
@@ -152,6 +168,8 @@ def _fetch_pages(api_name, token, trade_date, source_fields, ts_code=None):
             raise CollectionError(f"{api_name} 分页未推进，offset={offset}，拒绝发布截断或重复数据")
         seen_pages.add(signature)
         rows.extend(page)
+        if getattr(page, "has_more", None) is False:
+            return rows, len(seen_pages)
         offset += len(page)
         if offset > 100000:
             raise CollectionError(f"{api_name} 单次查询超过官方分页上限，拒绝发布不完整数据")
