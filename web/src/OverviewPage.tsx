@@ -4,7 +4,7 @@ import { api, type CollectionJobCreatePayload, type CollectionPurpose, type Coll
 import CoverageHeatmap from "./CoverageHeatmap";
 import { useOverviewResource } from "./useOverviewResource";
 
-const loadDailyCompletion = () => api.getDailyCompletion(30);
+const loadDailyCompletion = (signal: AbortSignal) => api.getDailyCompletion(30, signal);
 
 const statusLabels: Record<DatasetStatus, string> = {
   draft: "草稿",

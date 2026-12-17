@@ -665,12 +665,12 @@ export const api = {
     request<ImportJob>(`/api/v1/import-jobs/${jobId}/execute`, { method: "POST" }),
   cancelImportJob: (jobId: string) =>
     request<ImportJob>(`/api/v1/import-jobs/${jobId}/cancel`, { method: "POST" }),
-  getDatasetOverview: () => request<DatasetOverview[]>("/api/v1/overview/datasets"),
-  getCollectionOverview: () => request<CollectionOverview>("/api/v1/overview/collection"),
-  getDailyCompletion: (days = 30) =>
-    request<DailyCompletion>(`/api/v1/overview/daily-completion?days=${days}`),
-  getCoverage: (days: number) =>
-    request<CoverageResponse>(`/api/v1/overview/coverage?days=${days}`),
+  getDatasetOverview: (signal?: AbortSignal) => request<DatasetOverview[]>("/api/v1/overview/datasets", { signal }),
+  getCollectionOverview: (signal?: AbortSignal) => request<CollectionOverview>("/api/v1/overview/collection", { signal }),
+  getDailyCompletion: (days = 30, signal?: AbortSignal) =>
+    request<DailyCompletion>(`/api/v1/overview/daily-completion?days=${days}`, { signal }),
+  getCoverage: (days: number, signal?: AbortSignal) =>
+    request<CoverageResponse>(`/api/v1/overview/coverage?days=${days}`, { signal }),
   readDatasetRows: (datasetId: string, filters: Record<string, string> = {}, limit = 20) => {
     const query = new URLSearchParams({ limit: String(limit) });
     Object.entries(filters).forEach(([key, value]) => {

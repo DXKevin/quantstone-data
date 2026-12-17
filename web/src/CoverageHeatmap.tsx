@@ -15,7 +15,7 @@ const statusLabels: Record<string, string> = {
 
 export default function CoverageHeatmap({ onOpen, refreshToken = 0 }: { onOpen: (id: string) => void; refreshToken?: number }) {
   const [days, setDays] = useState(90);
-  const fetchCoverage = useCallback(() => api.getCoverage(days), [days]);
+  const fetchCoverage = useCallback((signal: AbortSignal) => api.getCoverage(days, signal), [days]);
   const { data, error, refresh } = useOverviewResource(`coverage:${days}`, fetchCoverage);
   const scrollRef = useRef<HTMLDivElement>(null);
   const positionedRange = useRef<number | null>(null);

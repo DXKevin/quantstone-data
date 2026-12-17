@@ -74,3 +74,43 @@ test('subscribers are removed on leaving page and sync errors are handled', asyn
   await resource.load(async () => [], true);
   assert.equal(changes, 2);
 });
+
+test('hung initial request times out, aborts transport and permits retry', async () => {
+  const resource = createOverviewResource(10);
+  let signal;
+  await resource.load((value) => {
+    signal = value;
+    return new Promise(() => {});
+  }, true);
+  assert.equal(signal.aborted, true);
+  assert.equal(resource.getSnapshot().loading, false);
+  assert.match(resource.getSnapshot().error, /超时/);
+  assert.equal(resource.getSnapshot().data, undefined);
+  await resource.load(async () => ['recovered'], true);
+  assert.deepEqual(resource.getSnapshot().data, ['recovered']);
+  assert.equal(resource.getSnapshot().error, null);
+});
+
+test('timed out refresh preserves cache; late response cannot overwrite recovery', async () => {
+  const resource = createOverviewResource(10);
+  await resource.load(async () => ['old'], true);
+  const updatedAt = resource.getSnapshot().updatedAt;
+  const late = deferred();
+  await resource.load(() => late.promise, true);
+  assert.deepEqual(resource.getSnapshot().data, ['old']);
+  assert.equal(resource.getSnapshot().updatedAt, updatedAt);
+  await resource.load(async () => ['new'], true);
+  late.resolve(['stale']);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(resource.getSnapshot().data, ['new']);
+  assert.equal(resource.getSnapshot().error, null);
+});
+
+test('timeout error is retained when abort rejects the underlying fetch', async () => {
+  const resource = createOverviewResource(10);
+  await resource.load(signal => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('AbortError')));
+  }), true);
+  assert.match(resource.getSnapshot().error, /超时/);
+  assert.equal(resource.getSnapshot().loading, false);
+});

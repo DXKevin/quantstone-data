@@ -4,7 +4,7 @@ import { createOverviewResource } from "./overviewResource";
 // 仅用于首页的固定资源及三个热力图范围，不缓存行数据或下载结果。
 const resources = new Map<string, ReturnType<typeof createOverviewResource<unknown>>>();
 
-export function useOverviewResource<T>(key: string, fetcher: () => Promise<T>) {
+export function useOverviewResource<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>) {
   let resource = resources.get(key);
   if (!resource) {
     resource = createOverviewResource<unknown>();
