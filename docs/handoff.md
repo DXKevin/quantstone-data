@@ -1,5 +1,13 @@
 # Agent 工作交接
 
+## 2026-12-17 六路共享内存调度
+
+- 用户要求六路；新增workers=6及共享内存池，计划正式参数为workers=6、memory-pool-mib=73728、memory-start-mib=10240、memory-mib=18432。
+- 六个10 GiB工作区各加2 GiB解压/输出预留，共72 GiB；池需低于总内存80%和启动可用内存90%。这不是RSS硬限制。
+- 只有本轮明确工作区不足、且.partial仅含error.txt才归档到NVMe scratch/memory-retries并按18 GiB重试一次。业务错误、信号退出和含Parquet的失败不自动重跑。
+- 超限后持久化adaptive_memory_mib=18432，后续及续跑保持该下限，最多同时3个转换，不自动恢复小预算；worker其余线程等待预算释放。
+- 完整pytest382项通过（20.97秒，一条既有弃用提示），ruff通过。已请求原3路服务自然收尾，待部署六路；未重启Web。
+
 ## 2026-12-17 深市全内存转换（已部署）
 
 - 用户确认消除中间TSV；Rust增加`--memory-mib`文本块+48字节行索引模式，不启动sort。

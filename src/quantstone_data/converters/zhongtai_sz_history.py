@@ -71,12 +71,14 @@ def inventory(sources: list[Path], start: str, end: str,
 
 
 def check_memory_budget(workers: int, memory_mib: int,
-                        meminfo: Path = Path('/proc/meminfo')) -> None:
+                        meminfo: Path = Path('/proc/meminfo'), pool_mib: int | None = None) -> None:
     """启动预检，不能替代运行期限额；每worker额外预留2GiB解压/输出空间。"""
     values = {key: int(value.split()[0]) for key, value in
               (line.split(':', 1) for line in meminfo.read_text().splitlines())}
-    budget_kib = workers * (memory_mib + 2048) * 1024
-    available = min(values['MemTotal'] * 7 // 10, values['MemAvailable'] * 8 // 10)
+    budget_kib = (pool_mib if pool_mib is not None else workers * (memory_mib + 2048)) * 1024
+    total_ratio, available_ratio = (8, 9) if pool_mib is not None else (7, 8)
+    available = min(values['MemTotal'] * total_ratio // 10,
+                    values['MemAvailable'] * available_ratio // 10)
     if budget_kib > available:
         raise ValueError('内存模式并发预算过大：请减少workers或memory-mib，保留系统内存余量')
 
@@ -101,6 +103,17 @@ class ShenzhenBatch(Batch):
         previous = self.state.get('scratch_root')
         if previous and previous != str(self.scratch):
             raise ValueError('续跑必须保留原scratch-root，避免遗失SSD待发布文件')
+        self.memory_pool = getattr(args, 'memory_pool_mib', None)
+        self.memory_condition = threading.Condition()
+        self.memory_reserved = 0
+        self.memory_initial = (getattr(args, 'memory_start_mib', None)
+                               or getattr(args, 'memory_mib', None))
+        if self.memory_pool:
+            self.memory_initial = max(self.memory_initial,
+                                      self.state.get('adaptive_memory_mib', self.memory_initial))
+            if not 1 <= self.memory_initial <= args.memory_mib < self.memory_pool - 2047:
+                raise ValueError('共享内存预算无法容纳单日上限及2GiB余量')
+        self.state['memory_pool_mib'] = self.memory_pool
         self.copy_lock = threading.Lock()
         self.space_lock = threading.Lock()
         self.reserved = 0
@@ -158,10 +171,7 @@ class ShenzhenBatch(Batch):
                     self.save('converting', current_date=iso(day), scratch_root=str(self.scratch))
                     logs = self.root / 'logs'
                     logs.mkdir(exist_ok=True)
-                    with (logs / f'{day}.log').open('a') as stream:
-                        result = subprocess.run(self.converter_command(source, scratch_month),
-                                                stdout=stream, stderr=subprocess.STDOUT,
-                                                check=False)
+                    result = self.run_converter(source, scratch_month, logs / f'{day}.log')
                     if result.returncode < 0:
                         raise RuntimeError(f'转换进程被信号终止：{result.returncode}')
                     if result.returncode:
@@ -175,6 +185,57 @@ class ShenzhenBatch(Batch):
         if getattr(self.args, 'defer_review', False):
             with self.copy_lock:
                 self.cleanup_staged(day)
+
+    @contextmanager
+    def memory_slot(self, day, requested=None):
+        if not self.memory_pool:
+            yield None
+            return
+        with self.memory_condition:
+            # 等待时重新读取自适应下限，防止其他日期超限后仍启动旧小预算。
+            while True:
+                limit = max(requested or 0, self.memory_initial)
+                reserved = limit + 2048
+                if self.memory_reserved + reserved <= self.memory_pool:
+                    self.memory_reserved += reserved
+                    self.save('converting', memory_reserved_mib=self.memory_reserved,
+                              admitted_date=iso(day), admitted_memory_mib=limit)
+                    break
+                self.memory_condition.wait()
+        try:
+            yield limit
+        finally:
+            with self.memory_condition:
+                self.memory_reserved -= reserved
+                self.save('converting', memory_reserved_mib=self.memory_reserved)
+                self.memory_condition.notify_all()
+
+    def run_converter(self, source, scratch_month, log):
+        for attempt in range(2):
+            with self.memory_slot(source.name) as limit:
+                command = self.converter_command(source, scratch_month)
+                if limit is not None:
+                    command = [*command[:-1], str(limit)]
+                with log.open('a') as stream:
+                    result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT,
+                                            check=False)
+            partial = scratch_month / f'.{source.name}.partial'
+            error = partial / 'error.txt'
+            if (attempt or not self.memory_pool or result.returncode <= 0
+                    or limit >= self.args.memory_mib or not error.is_file()
+                    or '内存排序工作区预算不足' not in error.read_text()
+                    or sorted(p.name for p in partial.iterdir()) != ['error.txt']):
+                return result
+            # 只重试本次明确的工作区不足；信号终止/业务错误/已有Parquet均不自动重跑。
+            with self.memory_condition:
+                self.memory_initial = self.args.memory_mib
+                self.save('converting', adaptive_memory_mib=self.memory_initial,
+                          memory_retry_date=iso(source.name))
+                self.memory_condition.notify_all()
+            archive = self.scratch / 'memory-retries' / source.name
+            archive.mkdir(parents=True, exist_ok=True)
+            partial.rename(archive / f'{time.time_ns()}-{limit}MiB')
+        raise AssertionError('unreachable')
 
     def copy_completed(self, source, target, day):
         """只复制最终小得多的成品；中断复制可重做，转换半成品不自动清除。"""
@@ -462,9 +523,13 @@ def main():
     parser.add_argument('--api-url', default='http://127.0.0.1:5173/api/v1')
     parser.add_argument('--start', default='1900-01-01')
     parser.add_argument('--end', default='2099-12-31')
-    parser.add_argument('--workers', type=int, choices=(1, 2, 3, 4, 8, 10), default=1)
+    parser.add_argument('--workers', type=int, choices=(1, 2, 3, 4, 6, 8, 10), default=1)
     parser.add_argument('--memory-mib', type=int,
                         help='全内存模式每worker文本/索引预算MiB；不生成中间TSV，另需解压和输出内存')
+    parser.add_argument('--memory-pool-mib', type=int,
+                        help='所有转换共享的内存预算，包含每worker额外2GiB')
+    parser.add_argument('--memory-start-mib', type=int,
+                        help='共享预算下的单日初始工作区；不足时最多按memory-mib重试一次')
     parser.add_argument('--sort-buffer-mib', type=int, default=256,
                         help='每个worker的排序缓冲MiB；总预算=workers乘此值，另留系统内存')
     parser.add_argument('--min-free-gib', type=int, default=300)
@@ -475,6 +540,14 @@ def main():
                         help='与defer-review配合：转换结束后等部署就绪标记，再启动审核')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
+    if args.memory_pool_mib is not None:
+        if (args.memory_mib is None or not args.scratch_root
+                or args.memory_pool_mib < args.memory_mib + 2048):
+            parser.error('共享预算需要scratch-root、memory-mib且至少容纳单日上限加2GiB')
+        if args.memory_start_mib is not None and not 1 <= args.memory_start_mib <= args.memory_mib:
+            parser.error('初始工作区必须大于0且不超过memory-mib')
+    elif args.memory_start_mib is not None:
+        parser.error('memory-start-mib必须与memory-pool-mib一起使用')
     if args.memory_mib is not None and not 1 <= args.memory_mib <= 65536:
         parser.error('memory-mib必须为1至65536')
     if not 1 <= args.sort_buffer_mib <= 65536:
@@ -501,7 +574,7 @@ def main():
                           'last': days[-1].name, 'inventory': listing}, ensure_ascii=False))
         return
     if args.memory_mib is not None:
-        check_memory_budget(args.workers, args.memory_mib)
+        check_memory_budget(args.workers, args.memory_mib, pool_mib=args.memory_pool_mib)
     args.work_root.mkdir(parents=True, exist_ok=True)
     with (args.work_root / 'batch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -474,3 +474,90 @@ def test_memory_mode_command_and_machine_budget(tmp_path):
     mem.write_text(f'MemTotal: {91 * 1024**2} kB\nMemAvailable: {20 * 1024**2} kB\n')
     with pytest.raises(ValueError, match='预算过大'):
         check_memory_budget(2, 16384, mem)
+
+
+def pooled_batch(tmp_path):
+    obj = batch(tmp_path)
+    obj.memory_pool = 73728
+    obj.memory_initial = 10240
+    obj.args.memory_mib = 18432
+    obj.scratch = tmp_path / 'scratch'
+    obj.scratch.mkdir()
+    return obj
+
+
+def test_shared_budget_blocks_and_releases(tmp_path):
+    import threading
+    from contextlib import ExitStack
+
+    obj = pooled_batch(tmp_path)
+    entered = threading.Event()
+    done = threading.Event()
+
+    def wait_slot():
+        with obj.memory_slot('20200103') as limit:
+            assert limit == 18432  # 等待期间提升预算必须生效。
+            entered.set()
+        done.set()
+
+    with ExitStack() as stack:
+        for _ in range(6):
+            assert stack.enter_context(obj.memory_slot('20200102')) == 10240
+        assert obj.memory_reserved == 73728
+        thread = threading.Thread(target=wait_slot)
+        thread.start()
+        assert not entered.wait(0.05)
+        with obj.memory_condition:
+            obj.memory_initial = 18432
+    assert done.wait(2)
+    thread.join()
+    assert obj.memory_reserved == 0
+    with pytest.raises(RuntimeError):
+        with obj.memory_slot('20200104'):
+            raise RuntimeError('process failed')
+    assert obj.memory_reserved == 0
+
+
+@pytest.mark.parametrize('failure', ['budget', 'business', 'signal', 'with_output'])
+def test_only_memory_budget_failure_retries(tmp_path, monkeypatch, failure):
+    obj = pooled_batch(tmp_path)
+    day = SourceDay(obj.args.source / '2020/0102', '20200102')
+    month = obj.scratch / '202001'
+    month.mkdir()
+    attempts = []
+
+    def execute(command, **kwargs):
+        attempts.append(command[-1])
+        assert obj.memory_reserved == int(command[-1]) + 2048
+        if len(attempts) == 1:
+            partial = month / '.20200102.partial'
+            partial.mkdir()
+            (partial / 'error.txt').write_text(
+                '业务字段错误' if failure == 'business' else '内存排序工作区预算不足')
+            if failure == 'with_output':
+                (partial / 'l2_depth_stock.parquet').write_bytes(b'preserve')
+            return SimpleNamespace(returncode=-9 if failure == 'signal' else 1)
+        assert not (month / '.20200102.partial').exists()
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr('subprocess.run', execute)
+    result = obj.run_converter(day, month, tmp_path / 'convert.log')
+    assert obj.memory_reserved == 0
+    if failure == 'budget':
+        assert result.returncode == 0
+        assert attempts == ['10240', '18432']
+        assert obj.state['adaptive_memory_mib'] == 18432
+        assert len(list((obj.scratch / 'memory-retries/20200102').glob('*/error.txt'))) == 1
+    else:
+        assert result.returncode != 0
+        assert attempts == ['10240']
+        assert (month / '.20200102.partial/error.txt').exists()
+
+
+def test_shared_budget_machine_limits(tmp_path):
+    from quantstone_data.converters.zhongtai_sz_history import check_memory_budget
+    mem = tmp_path / 'meminfo'
+    mem.write_text(f'MemTotal: {91 * 1024**2} kB\nMemAvailable: {82 * 1024**2} kB\n')
+    check_memory_budget(6, 18432, mem, pool_mib=73728)
+    with pytest.raises(ValueError, match='预算过大'):
+        check_memory_budget(6, 18432, mem, pool_mib=81920)
