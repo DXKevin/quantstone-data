@@ -212,6 +212,9 @@ class Batch:
                 if result["status"] == "review_ready":
                     raise RuntimeError(f"已有审核异常清单，请先处理：{job['id']}")
 
+    def import_review_parameters(self) -> dict:
+        return {}
+
     def import_month(self, month: str, kind: str):
         root = self.root / month / kind
         if not root.exists():
@@ -237,6 +240,7 @@ class Batch:
             "dataset_id": self.dataset_id(kind), "scanner_key": self.scanner_key,
             "operation": f"import_{kind}_depth", "purpose": "repair",
             "source_root": str(root), "transfer_mode": "move",
+            **self.import_review_parameters(),
             "start_date": iso(dates[0]), "end_date": iso(dates[-1]),
         })
         self.state["jobs"].setdefault(f"{month}/{kind}", []).append(job["id"])

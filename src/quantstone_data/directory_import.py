@@ -31,6 +31,7 @@ from .publishing.path_resolver import resolve_partition_target
 from .review_reports import build_directory_import_review, write_collection_review
 from .reviewer_registry import review_dataset
 from .reviewer_types import ReviewContext
+from .reviewers.zhongtai_sz_converted import review_converted
 from .scanner_registry import SCANNERS, get_scanner_operation
 
 router = APIRouter(tags=["directory imports"])
@@ -196,8 +197,9 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
                     entries.append(entry)
                     continue
                 try:
-                    report = review_dataset(
-                        dataset.id, ReviewContext(source, schema, trade_date)
+                    report = _review_import(
+                        job, dataset.id, ReviewContext(source, schema, trade_date),
+                        source, data_root
                     )
                     entry["row_count"] = report.row_count
                     entry["status"] = "ready" if report.passed else "invalid"
@@ -281,6 +283,13 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
             )
 
 
+def _review_import(job, dataset_id, context, source, data_root):
+    report_root = job.parameters.get("conversion_report_root")
+    if report_root:
+        return review_converted(context, dataset_id, source, Path(report_root), data_root)
+    return review_dataset(dataset_id, context)
+
+
 def _stage_and_publish(
     session: Session,
     data_root: Path,
@@ -335,7 +344,8 @@ def _stage_and_publish(
                 raise
         else:
             shutil.copy2(source, staging)
-        report = review_dataset(dataset.id, ReviewContext(staging, schema, trade_date))
+        context = ReviewContext(staging, schema, trade_date)
+        report = _review_import(job, dataset.id, context, source, data_root)
         if not report.passed:
             run.status = "review_failed"
             run.error = "；".join(
@@ -559,6 +569,7 @@ def create_import_job(
             "start_date": payload.start_date.isoformat() if payload.start_date else None,
             "end_date": payload.end_date.isoformat() if payload.end_date else None,
             "transfer_mode": payload.transfer_mode,
+            "conversion_report_root": payload.conversion_report_root,
             "purpose": payload.purpose.value,
         },
         status=ImportJobStatus.CREATED.value,

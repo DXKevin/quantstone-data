@@ -366,6 +366,9 @@ class ShenzhenBatch(Batch):
             day.rmdir()
             self.save('scratch_cleaned', current_date=iso(day.name))
 
+    def import_review_parameters(self) -> dict:
+        return {"conversion_report_root": str(self.root)}
+
     def import_month(self, month, kind):
         super().import_month(month, kind)
         if kind == 'etf':
