@@ -75,7 +75,8 @@ Vite 仅用于开发。防火墙只需向可信内网开放 5173。固定用户�
 
 当前后台任务线程、取消集合、供应商并发门和限流器都在进程内，因此后端只能运行一个 Uvicorn
 worker，不能使用 `--workers` 启动多进程。任务线程数不设统一上限，但同一数据集串行、同一
-供应商 API 并发为 1。服务重启会把未完成任务标记失败，不能自动续跑。
+TuShare 接口（api_name）并发为 1、TuShare 总并发为 2，其他供应商总并发仍为 1。
+服务重启会把未完成任务标记失败，不能自动续跑。
 
 Wind L2 百度网盘采集器首次部署还需运行 `./scripts/install-wind-l2-deps.sh`。脚本从固定提交安装
 BaiduPCS-Py，并补入其 Linux/Python 3.12 缺失的纯 Python cipher 模块。Cookie 只放在未提交的
