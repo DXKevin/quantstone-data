@@ -89,3 +89,55 @@ def test_coverage_endpoint_without_calendar_datasets(tmp_path) -> None:
     body = response.json()
     assert body["dates"] == []
     assert body["datasets"] == []
+
+
+def test_coverage_reads_only_visible_partitions_and_checks_shared_files_once(
+    tmp_path, monkeypatch,
+) -> None:
+    from collections import Counter
+    from datetime import timedelta
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from quantstone_data import overview
+    from quantstone_data.database import Base
+    from quantstone_data.models import CatalogPartition, Dataset
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    today = date.today()
+    dates = [today - timedelta(days=value) for value in range(29, -1, -1)]
+    monkeypatch.setattr(overview, "_open_days", lambda *_: dates)
+    checked = Counter()
+
+    def is_file(path):
+        checked[path.name] += 1
+        return path.name != "missing.parquet"
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(data_root=tmp_path)))
+    with Session(engine) as session:
+        session.add(Dataset(
+            id="demo.cn.stock.daily", provider="demo", region="cn", instrument="stock",
+            dataset_name="daily", display_name="测试", status="active",
+            storage_policy={"logical_partition_field": "trade_date",
+                            "calendar_dataset_id": "demo.cn.stock.calendar"},
+        ))
+        session.flush()
+        for index, day in enumerate(dates):
+            path = "old.parquet" if index < 23 else "year.parquet"
+            if index == 29:
+                path = "missing.parquet"
+            session.add(CatalogPartition(
+                dataset_id="demo.cn.stock.daily", partition_key=day.isoformat(),
+                file_path=path, row_count=10, size_bytes=100, sha256="test",
+                collection_run_id="test",
+            ))
+        session.commit()
+        body = overview.dataset_coverage(request, session, days=7)
+    assert body["dates"] == [day.isoformat() for day in dates[-7:]]
+    assert checked == {"year.parquet": 1, "missing.parquet": 1}
+    assert body["datasets"][0]["summary"]["complete"] == 6
+    assert body["datasets"][0]["summary"]["abnormal"] == 1

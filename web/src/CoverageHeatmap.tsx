@@ -1,6 +1,7 @@
 import { AlertCircle } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CoverageResponse } from "./api";
+import { api } from "./api";
+import { useOverviewResource } from "./useOverviewResource";
 
 const RANGES = [30, 90, 250];
 
@@ -14,34 +15,26 @@ const statusLabels: Record<string, string> = {
 
 export default function CoverageHeatmap({ onOpen, refreshToken = 0 }: { onOpen: (id: string) => void; refreshToken?: number }) {
   const [days, setDays] = useState(90);
-  const [data, setData] = useState<CoverageResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const fetchCoverage = useCallback(() => api.getCoverage(days), [days]);
+  const { data, error, refresh } = useOverviewResource(`coverage:${days}`, fetchCoverage);
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  const load = useCallback(async (range: number) => {
-    setLoading(true);
-    setError(null);
-    try {
-      setData(await api.getCoverage(range));
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法加载覆盖数据");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const positionedRange = useRef<number | null>(null);
+  const previousRefresh = useRef(refreshToken);
 
   useEffect(() => {
-    void load(days);
-  }, [days, load, refreshToken]);
+    if (previousRefresh.current === refreshToken) return;
+    previousRefresh.current = refreshToken;
+    void refresh();
+  }, [refresh, refreshToken]);
 
   const months = useMemo(() => groups(data?.dates ?? []), [data]);
 
   useEffect(() => {
     const container = scrollRef.current;
-    if (!container) return;
+    if (!container || positionedRange.current === days) return;
     const frame = window.requestAnimationFrame(() => {
       container.scrollLeft = container.scrollWidth;
+      positionedRange.current = days;
     });
     return () => window.cancelAnimationFrame(frame);
   }, [data, days]);
@@ -69,7 +62,7 @@ export default function CoverageHeatmap({ onOpen, refreshToken = 0 }: { onOpen: 
         </div>
       </div>
 
-      {error && <div className="form-error"><AlertCircle size={16} />{error}</div>}
+      {error && <div className="form-error"><AlertCircle size={16} />{error}（已有内容会保留，稍后自动重试）</div>}
 
       <div className="coverage-legend">
         {Object.entries(statusLabels).map(([key, label]) => (
@@ -78,9 +71,9 @@ export default function CoverageHeatmap({ onOpen, refreshToken = 0 }: { onOpen: 
         <em>点击格子进入数据集详情</em>
       </div>
 
-      {loading ? (
+      {!data && !error ? (
         <div className="state-box"><div className="loader" /><p>正在汇总覆盖情况…</p></div>
-      ) : !data || !data.datasets.length ? (
+      ) : !data ? null : !data.datasets.length ? (
         <div className="state-box empty-state"><strong>没有可展示的日分区数据集</strong><p>只有绑定了交易日历的数据集才会出现在热力图里。</p></div>
       ) : (
         <div className="coverage-body">

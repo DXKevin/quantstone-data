@@ -201,9 +201,9 @@ def dataset_overview(request: Request, session: SessionDep) -> list[dict]:
         )
     }
     missing: dict[str, int] = {}
-    for item in session.scalars(select(CatalogFile)):
-        if not (data_root / item.path).is_file():
-            missing[item.dataset_id] = missing.get(item.dataset_id, 0) + 1
+    for dataset_id, path in session.execute(select(CatalogFile.dataset_id, CatalogFile.path)):
+        if not (data_root / path).is_file():
+            missing[dataset_id] = missing.get(dataset_id, 0) + 1
 
     calendars: dict[str, list[date]] = {}
     for dataset in datasets:
@@ -441,6 +441,7 @@ def dataset_coverage(
     today = date.today()
     axis: list[date] = []
     rows: list[dict] = []
+    file_exists: dict[str, bool] = {}
     for dataset, calendar_id in targets:
         open_days = [item for item in calendars.get(calendar_id, []) if item <= today]
         dates = open_days[-days:]
@@ -457,16 +458,24 @@ def dataset_coverage(
             continue
         if len(dates) > len(axis):
             axis = dates
+        date_keys = [day.isoformat() for day in dates]
         partitions = {
             item.partition_key: item
             for item in session.scalars(
-                select(CatalogPartition).where(CatalogPartition.dataset_id == dataset.id)
+                select(CatalogPartition).where(
+                    CatalogPartition.dataset_id == dataset.id,
+                    CatalogPartition.partition_key.in_(date_keys),
+                )
             )
         }
+        # 年度主文件可对应多个日分区，一次请求内只检查同一路径一次。
+        for item in partitions.values():
+            if item.file_path not in file_exists:
+                file_exists[item.file_path] = (data_root / item.file_path).is_file()
         missing_files = {
             key
             for key, item in partitions.items()
-            if not (data_root / item.file_path).is_file()
+            if not file_exists[item.file_path]
         }
         failures: dict[str, str | None] = {}
         review_cache: dict[str, dict[str, str]] = {}
@@ -478,6 +487,7 @@ def dataset_coverage(
                 CollectionJob.dataset_id == dataset.id,
                 CollectionJob.status != "cancelled",
                 CollectionRun.status.in_(FAILED_RUN_STATUSES),
+                CollectionRun.partition_key.in_(date_keys),
             )
         ).all():
             if (parameters or {}).get("legacy_partition_field"):

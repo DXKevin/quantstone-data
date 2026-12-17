@@ -1,7 +1,10 @@
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type CollectionJobCreatePayload, type CollectionOverview, type CollectionPurpose, type CollectorDefinition, type CollectorOperation, type CollectorParameter, type DailyCompletion, type DatasetOverview, type DatasetStatus, type DatasetSummary } from "./api";
+import { useMemo, useState, type FormEvent } from "react";
+import { api, type CollectionJobCreatePayload, type CollectionPurpose, type CollectorDefinition, type CollectorOperation, type CollectorParameter, type DatasetOverview, type DatasetStatus, type DatasetSummary } from "./api";
 import CoverageHeatmap from "./CoverageHeatmap";
+import { useOverviewResource } from "./useOverviewResource";
+
+const loadDailyCompletion = () => api.getDailyCompletion(30);
 
 const statusLabels: Record<DatasetStatus, string> = {
   draft: "草稿",
@@ -56,45 +59,31 @@ type PendingStart = {
 };
 
 export default function OverviewPage({ datasets, collectors, onOpen, onOpenCollectionJob }: { datasets: DatasetSummary[]; collectors: CollectorDefinition[]; onOpen: (id: string) => void; onOpenCollectionJob: (jobId: string) => void }) {
-  const [items, setItems] = useState<DatasetOverview[]>([]);
-  const [collection, setCollection] = useState<CollectionOverview | null>(null);
-  const [dailyCompletion, setDailyCompletion] = useState<DailyCompletion | null>(null);
+  const overview = useOverviewResource("datasets", api.getDatasetOverview);
+  const collectionResource = useOverviewResource("collection", api.getCollectionOverview);
+  const dailyResource = useOverviewResource("daily-completion:30", loadDailyCompletion);
+  const items = overview.data ?? [];
+  const collection = collectionResource.data;
+  const dailyCompletion = dailyResource.data;
   const [dailyExpanded, setDailyExpanded] = useState(false);
   const [tasksExpanded, setTasksExpanded] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const loading = overview.loading || collectionResource.loading || dailyResource.loading;
+  const errors = [
+    overview.error && `数据集汇总：${overview.error}`,
+    collectionResource.error && `采集概览：${collectionResource.error}`,
+    dailyResource.error && `日更完成率：${dailyResource.error}`,
+  ].filter(Boolean);
   const [startingKey, setStartingKey] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null);
   const [coverageRefresh, setCoverageRefresh] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [datasets, collectionData, dailyData] = await Promise.all([
-        api.getDatasetOverview(),
-        api.getCollectionOverview(),
-        api.getDailyCompletion(30),
-      ]);
-      setItems(datasets);
-      setCollection(collectionData);
-      setDailyCompletion(dailyData);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法加载概览");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function refreshAll() {
-    await load();
+  function refreshAll() {
     setCoverageRefresh((value) => value + 1);
+    void overview.refresh();
+    void collectionResource.refresh();
+    void dailyResource.refresh();
   }
 
   const totals = useMemo(
@@ -123,11 +112,7 @@ export default function OverviewPage({ datasets, collectors, onOpen, onOpenColle
   }
 
   async function refreshCollection() {
-    try {
-      setCollection(await api.getCollectionOverview());
-    } catch {
-      // 概览刷新失败不影响任务已提交的结果。
-    }
+    await collectionResource.refresh();
   }
 
   async function startCollection(item: DatasetOverview, purpose: CollectionPurpose) {
@@ -220,7 +205,7 @@ export default function OverviewPage({ datasets, collectors, onOpen, onOpenColle
         <div>
           <p className="eyebrow">OVERVIEW</p>
           <h1>数据概览</h1>
-          <p className="subtitle">按数据集聚合已发布的分区、行数、体积和覆盖情况，并汇总最近采集运行。</p>
+          <p className="subtitle">按数据集聚合已发布的分区、行数、体积和覆盖情况，并汇总最近采集运行。页面可见时每 30 秒自动更新。</p>
         </div>
         <button className="toolbar-button" onClick={() => void refreshAll()} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} />刷新全部</button>
       </header>
@@ -231,10 +216,10 @@ export default function OverviewPage({ datasets, collectors, onOpen, onOpenColle
       <CoverageHeatmap onOpen={onOpen} refreshToken={coverageRefresh} />
 
       <section className="summary-strip">
-        <div><span>数据集</span><strong>{totals.datasets}</strong></div>
-        <div><span>已发布分区</span><strong>{totals.partitions.toLocaleString()}</strong></div>
-        <div><span>总行数</span><strong>{totals.rows.toLocaleString()}</strong></div>
-        <div><span>总体积</span><strong>{formatBytes(totals.bytes)}</strong></div>
+        <div><span>数据集</span><strong>{overview.data ? totals.datasets : "—"}</strong></div>
+        <div><span>已发布分区</span><strong>{overview.data ? totals.partitions.toLocaleString() : "—"}</strong></div>
+        <div><span>总行数</span><strong>{overview.data ? totals.rows.toLocaleString() : "—"}</strong></div>
+        <div><span>总体积</span><strong>{overview.data ? formatBytes(totals.bytes) : "—"}</strong></div>
       </section>
 
       {dailyCompletion && dailyCompletion.datasets.length > 0 && (
@@ -365,14 +350,14 @@ export default function OverviewPage({ datasets, collectors, onOpen, onOpenColle
         </section>
       )}
 
-      {error && <div className="form-error"><AlertCircle size={17} />{error}</div>}
+      {errors.map((error) => <div key={String(error)} className="form-error"><AlertCircle size={17} />{error}（已有内容会保留，稍后自动重试）</div>)}
       {totals.missing > 0 && (
         <div className="warning-banner"><AlertCircle size={17} />有 {totals.missing} 个 Catalog 分区对应的文件缺失。</div>
       )}
 
-      {loading ? (
+      {!overview.data && !overview.error ? (
         <div className="state-box"><div className="loader" /><p>正在汇总数据…</p></div>
-      ) : items.length === 0 ? (
+      ) : !overview.data ? null : items.length === 0 ? (
         <div className="state-box empty-state"><strong>还没有数据集</strong><p>先在数据集页面创建并启用一个数据集。</p></div>
       ) : (
         <section className="overview-grid">
