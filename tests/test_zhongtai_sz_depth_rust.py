@@ -230,6 +230,7 @@ def test_modern_unsafe_join_or_layout_fails(tmp_path, problem):
         if problem == 'duplicate_orig':
             other = b.copy()
             other[2] = day + '093005000'
+            other[9] = '999.000000'
             rows.append(other)
         elif problem == 'wrong_date':
             b[1] = '20260106' + clock
@@ -512,3 +513,67 @@ def test_other_missing_legacy_fields_still_rejected(tmp_path, tail):
     out = tmp_path / 'out'
     assert run(source, out).returncode != 0
     assert not (out / DAY).exists()
+
+
+def test_modern_dedup_keeps_first_numeric_row_and_audits(tmp_path):
+    day = '20260105'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500123'), ('pm', '145900321')]:
+        b = modern_row(day, 'base', clock=clock)
+        d = modern_row(day, 'depth', clock=clock)
+        b[2] = day + '150000000'  # 排序不能选时间更早的后续副本。
+        copies = [b.copy() for _ in range(12)]
+        for i, row in enumerate(copies[1:], 1):
+            row[2] = day + f'093000{i:03d}'
+        modern_pack(source, part, 'base', copies)
+        modern_pack(source, part, 'depth', [d, d])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    report = json.loads((output / day / 'review.json').read_text())
+    assert report['deduplicated_rows'] == [[22, 2], [0, 0]]
+    assert len(report['deduplicated_sources']) == 24
+    rows = pq.read_table(output / day / 'l2_depth_stock.parquet').to_pylist()
+    assert len(rows) == 2  # 不同生成时间的相同业务值保留。
+    assert all(r['base_source_row_no'] == 1 and r['base_raw_send_time'] == day + '150000000'
+               for r in rows)
+    assert review_output(output / day / 'l2_depth_stock.parquet', day).passed
+    subprocess.run([sys.executable, str(ROOT / 'scripts/verify_zhongtai_sz_depth.py'),
+                    str(output / day), str(source),
+                    '--report', str(tmp_path / 'verified.json')], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize('nonzero', [False, True])
+def test_modern_empty_offer_tail_requires_zero_counts(tmp_path, nonzero):
+    day = '20260105'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part in ['am', 'pm']:
+        b = modern_row(day, 'base', clock='091500123' if part == 'am' else '145900321')
+        d = modern_row(day, 'depth', clock='091500123' if part == 'am' else '145900321')
+        d[-3:] = ['1' if nonzero else '0', '0', '']
+        modern_pack(source, part, 'base', [b])
+        modern_pack(source, part, 'depth', [d[:-1]])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert (r.returncode != 0) == nonzero
+    if not nonzero:
+        report = json.loads((output / day / 'review.json').read_text())
+        assert sum(x['padded_empty_offer_queue'][0] for x in report['inputs']) == 2
+        table = pq.read_table(output / day / 'l2_depth_stock.parquet')
+        assert table['offer_order_queue_1'].to_pylist() == ['', '']
+
+
+@pytest.mark.parametrize('different', [False, True])
+def test_duplicate_archive_requires_equal_decompressed_bytes(tmp_path, different):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base()], split=True)
+    pack(source, 'SNAPSHOT', [base(send='93002') if different else base()])
+    pack(source, 'SNAPSHOTDW', [depth()])
+    result = run(source, tmp_path / 'out')
+    assert (result.returncode != 0) == different
+    if not different:
+        report = json.loads((tmp_path / 'out' / DAY / 'review.json').read_text())
+        assert len(report['verified_duplicate_archives']) == 1

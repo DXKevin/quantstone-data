@@ -167,8 +167,10 @@ def verify(root, source):
         assert count == review['output_rows'][ki] == reader.metadata.num_rows
         base_rows = sum(x['selected'][ki] for x in review['inputs'] if x['side'] == 0)
         depth_rows = sum(x['selected'][ki] for x in review['inputs'] if x['side'] == 1)
-        assert statuses['matched'] + statuses['base_only'] == base_rows
-        assert statuses['matched'] + statuses['depth_only'] == depth_rows
+        assert (statuses['matched'] + statuses['base_only']
+                + review.get('deduplicated_rows', [[0, 0], [0, 0]])[ki][0] == base_rows)
+        assert (statuses['matched'] + statuses['depth_only']
+                + review.get('deduplicated_rows', [[0, 0], [0, 0]])[ki][1] == depth_rows)
         result[kind] = {'rows': count, 'counts': dict(statuses), 'size_bytes': path.stat().st_size}
         if modern:
             result[kind]['trading_phases'] = {str(k): v for k, v in phases.items()}
@@ -184,8 +186,8 @@ def verify(root, source):
                     continue
                 side, values = wanted[line_no]
                 cols = raw.decode().rstrip('\r\n').split('\t')
-                if not modern and side == 'depth' and len(cols) == 49:
-                    assert cols[47:49] == ['0', '0']
+                if side == 'depth' and len(cols) == (54 if modern else 49):
+                    assert cols[-2:] == ['0', '0']
                     cols.append('')
                 if modern:
                     assert cols[0] == review['trade_date'] and cols[6] == values['symbol']

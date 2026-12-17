@@ -11,7 +11,7 @@ use parquet::{
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Arc,
@@ -250,16 +250,44 @@ impl Drop for Process {
         let _ = self.0.wait();
     }
 }
+fn identical_archives(left: &Path, right: &Path) -> Result<bool> {
+    let spawn = |path: &Path| -> Result<Process> {
+        Ok(Process(
+            Command::new("7z")
+                .args(["x", "-so", "-pcninfo"])
+                .arg(path)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()?,
+        ))
+    };
+    let mut a = spawn(left)?;
+    let mut b = spawn(right)?;
+    let mut ar = BufReader::new(a.0.stdout.take().unwrap());
+    let mut br = BufReader::new(b.0.stdout.take().unwrap());
+    let mut ab = [0u8; 65536];
+    let mut bb = [0u8; 65536];
+    loop {
+        let n = ar.read(&mut ab)?;
+        if n == 0 {
+            if br.read(&mut bb[..1])? != 0 {
+                return Ok(false);
+            }
+            break;
+        }
+        if br.read_exact(&mut bb[..n]).is_err() || ab[..n] != bb[..n] {
+            return Ok(false);
+        }
+    }
+    ensure!(
+        a.0.wait()?.success() && b.0.wait()?.success(),
+        "重复压缩包完整性校验失败"
+    );
+    Ok(true)
+}
 fn archive(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     let plain = root.join(format!("{name}.7z"));
     let split = root.join(format!("{name}.7z.001"));
-    ensure!(
-        !(plain.exists() && split.exists()),
-        "同名压缩包与分卷并存：{name}"
-    );
-    if plain.is_file() {
-        return Ok(Some(plain));
-    }
     let mut volumes = fs::read_dir(root)?
         .filter_map(|e| e.ok())
         .filter_map(|e| {
@@ -275,9 +303,16 @@ fn archive(root: &Path, name: &str) -> Result<Option<PathBuf>> {
             "分卷编号不连续：{name}"
         );
         ensure!(split.is_file(), "缺首分卷");
+        if plain.is_file() {
+            ensure!(
+                identical_archives(&plain, &split)?,
+                "同名压缩包与分卷内容不同：{name}"
+            );
+            return Ok(Some(plain));
+        }
         return Ok(Some(split));
     }
-    Ok(None)
+    Ok(plain.is_file().then_some(plain))
 }
 fn inputs(root: &Path, day: &str, table: &str) -> Result<Vec<PathBuf>> {
     if day >= "20160509" {
@@ -336,7 +371,11 @@ fn stage(
         rows += 1;
         let raw = line.trim_end_matches(['\n', '\r']);
         let mut c: Vec<_> = raw.split('\t').collect();
-        let padded = !modern && side == 1 && c.len() == 49 && c[47] == "0" && c[48] == "0";
+        let missing_width = if modern { 54 } else { 49 };
+        let padded = side == 1
+            && c.len() == missing_width
+            && c[missing_width - 2] == "0"
+            && c[missing_width - 1] == "0";
         if padded {
             c.push("");
         }
@@ -661,6 +700,8 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
                 "-k2,2",
                 "-k3,3",
                 "-k4,4",
+                "-k5,5n",
+                "-k6,6n",
             ])
             .arg("-T")
             .arg(&tmp)
@@ -676,6 +717,8 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
         ];
         let mut stats = [[0u64; 3]; 2];
         let mut group: Vec<Row> = Vec::new();
+        let mut duplicates = [[0u64; 2]; 2]; // kind / side
+        let mut duplicate_sources = Vec::new();
         let mut count = 0u64;
         let input = BufReader::with_capacity(1024 * 1024, File::open(tmp.join("sorted.tsv"))?);
         for line in input.lines() {
@@ -687,17 +730,27 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
                     group.clear();
                 }
             }
-            if group.iter().any(|x| x.side == row.side) {
-                bail!(
-                    "重复关联键 {:?}；{}:{}；已有来源 {:?}",
+            if let Some(previous) = group.iter().find(|x| x.side == row.side) {
+                ensure!(
+                    modern
+                        && previous.values.len() == row.values.len()
+                        && previous
+                            .values
+                            .iter()
+                            .zip(&row.values)
+                            .enumerate()
+                            .all(|(i, (a, b))| (2..=4).contains(&i) || a == b),
+                    "重复关联键业务字段冲突 {:?}；{}:{}",
                     row.key,
                     files[row.file].display(),
-                    row.line,
-                    group
-                        .iter()
-                        .map(|r| (files[r.file].file_name(), r.line))
-                        .collect::<Vec<_>>()
+                    row.line
                 );
+                duplicates[kind(&row.key.0).unwrap()][row.side] += 1;
+                duplicate_sources.push(json!({"symbol":row.key.0,"generated_time":row.key.1,
+                    "side":row.side,"kept_file":files[previous.file].file_name(),"kept_row":previous.line,
+                    "dropped_file":files[row.file].file_name(),"dropped_row":row.line,
+                    "kept_transport":previous.values[2..5],"dropped_transport":row.values[2..5]}));
+                continue;
             }
             group.push(row);
             count += 1;
@@ -724,12 +777,15 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
                 .map(|x| x["selected"][k].as_u64().unwrap())
                 .sum();
             ensure!(
-                stats[k][0] + stats[k][1] == base && stats[k][0] + stats[k][2] == depth,
+                stats[k][0] + stats[k][1] + duplicates[k][0] == base
+                    && stats[k][0] + stats[k][2] + duplicates[k][1] == depth,
                 "关联行数不守恒"
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
+        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,
+            "duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
+            "verified_duplicate_archives":files.iter().filter(|p| p.extension().is_some_and(|e| e == "7z") && PathBuf::from(format!("{}.001",p.display())).exists()).collect::<Vec<_>>(),"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
         fs::rename(&tmp, &target)?;

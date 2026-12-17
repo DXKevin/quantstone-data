@@ -250,7 +250,42 @@ class ShenzhenBatch(Batch):
         sync_directory(source.parent)
         self.save('scratch_staged_cleaned', current_date=iso(day))
 
+    def exclude_verified_closed_days(self, days):
+        # 只列入已核实休市且两份原始盘口文件为空的日期，不按空包推断休市。
+        result = []
+        for source in days:
+            if source.name != '20150903':
+                result.append(source)
+                continue
+            evidence = []
+            for table in ('SNAPSHOT', 'SNAPSHOTDW'):
+                candidates = sorted(source.path.glob(f'SZL2_{table}_{source.name}.7z*'))
+                if (len(candidates) != 1 or candidates[0].name not in {
+                        f'SZL2_{table}_{source.name}.7z',
+                        f'SZL2_{table}_{source.name}.7z.001'}):
+                    raise ValueError('休市空包验证需要唯一完整原始包')
+                path = candidates[0]
+                with subprocess.Popen(['7z', 'x', '-so', '-pcninfo', str(path)],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+                    if process.stdout.read(1):
+                        process.kill()
+                        raise ValueError('已核实休市日期存在非空数据，拒绝跳过')
+                    if process.wait() != 0:
+                        raise ValueError('休市原始包完整性校验失败，拒绝跳过')
+                evidence.append({'file': str(path), 'sha256': file_digest(path), 'rows': 0})
+            self.state.setdefault('skipped_dates', {})[source.name] = {
+                'reason': 'verified_market_closed', 'inputs': evidence,
+                'reference': 'https://politics.people.com.cn/n/2015/0721/c70731-27339846.html',
+            }
+            self.state['failures'].pop(source.name, None)
+            self.save('verified_closed_date_skipped', current_date=iso(source.name))
+        return result
+
     def run(self, days):
+        days = self.exclude_verified_closed_days(days)
+        if not days:
+            self.save('completed', phase='finished', missing={k: [] for k in KINDS})
+            return
         if not getattr(self.args, 'defer_review', False):
             return super().run(days)
         self.save('running', total_dates=len(days), first=iso(days[0].name),

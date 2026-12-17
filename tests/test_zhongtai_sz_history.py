@@ -408,3 +408,41 @@ def test_deferred_waits_for_reviewer_deployment(tmp_path, monkeypatch, stop):
     else:
         obj.run([SourceDay(obj.args.source, '20140103')])
         assert len(imported) == 2
+
+
+@pytest.mark.parametrize('nonempty,exitcode', [(False, 0), (True, 0), (False, 2)])
+def test_verified_closed_day_requires_intact_empty_archives(
+        tmp_path, monkeypatch, nonempty, exitcode):
+    import io
+
+    obj = batch(tmp_path)
+    folder = obj.args.source / '20150903'
+    folder.mkdir()
+    for table in ('SNAPSHOT', 'SNAPSHOTDW'):
+        (folder / f'SZL2_{table}_20150903.7z.001').write_bytes(b'archive')
+    class Process:
+        stdout = io.BytesIO(b'x' if nonempty else b'')
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def wait(self):
+            return exitcode
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr('subprocess.Popen', lambda *a, **k: Process())
+    obj.state['failures']['20150903'] = 'old failure'
+    days = [SourceDay(folder, '20150903'), SourceDay(folder, '20150902')]
+    if nonempty or exitcode:
+        with pytest.raises(ValueError):
+            obj.exclude_verified_closed_days(days)
+        assert '20150903' in obj.state['failures']
+    else:
+        assert obj.exclude_verified_closed_days(days) == days[1:]
+        assert '20150903' not in obj.state['failures']
+        assert obj.state['skipped_dates']['20150903']['reason'] == 'verified_market_closed'
