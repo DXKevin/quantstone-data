@@ -685,6 +685,17 @@ body { font-size: 14px; }
 .schedule-list code, .schedule-list small { display: block; margin-top: 5px; overflow-wrap: anywhere; }
 .schedule-list code { font-size: 11px; }
 .schedule-actions { display: flex; gap: 6px; white-space: nowrap; }
+.schedule-last-run { display: flex; flex-direction: column; gap: 8px; min-width: 180px; }
+.schedule-trigger-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.schedule-last-job { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.schedule-job-status { white-space: nowrap; }
+.schedule-job-status-succeeded, .schedule-job-status-review_passed { background: #e5f5ed; color: #087851; }
+.schedule-job-status-failed, .schedule-job-status-review_failed { background: #fcebea; color: #ad3030; }
+.schedule-job-status-running, .schedule-job-status-queued { background: #e8eef8; color: #47658d; }
+.schedule-job-link { border: 0; background: transparent; padding: 3px 0; color: #087851; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.schedule-job-link:hover { text-decoration: underline; }
+.schedule-job-link:focus-visible { outline: 2px solid #59a686; outline-offset: 3px; border-radius: 2px; }
+.schedule-last-run .schedule-error { margin-top: 0; }
 .schedule-error { color: #aa3d22; max-width: 320px; }
 .schedule-delete { max-width: 260px; margin-top: 10px; }
 @media (max-width: 1000px) { .schedule-fields { grid-template-columns: 1fr 1fr; } }

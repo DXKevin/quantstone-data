@@ -124,7 +124,19 @@ export default function CollectionSchedules({ datasets, navigation, requestedDat
             <td>{item.output_dataset_ids.map((id) => <div key={id}><strong>{datasets.find((dataset) => dataset.id === id)?.display_name || id}</strong><code>{id}</code></div>)}{item.output_dataset_ids.length > 1 && <small>联合更新</small>}</td>
             <td>{describe(item)}<small>{item.enabled ? "已启用" : "已暂停"}</small>{item.end_date_offset_days > 0 && <small>截至触发前 {item.end_date_offset_days} 天</small>}</td>
             <td>{formatTime(item.next_run_at)}</td>
-            <td>{formatTime(item.last_triggered_at)}{item.last_message && <small className="schedule-error">{item.last_message}</small>}{item.last_job_id && <button className="ghost-button" onClick={() => onOpenJob(item.last_job_id!)}>最近任务 · {jobLabels[item.last_job_status || ""] || "记录已删除"}</button>}{item.last_job_error && <small className="schedule-error">{item.last_job_error}</small>}</td>
+            <td>
+              <div className="schedule-last-run">
+                <span className="schedule-trigger-time">{formatTime(item.last_triggered_at)}</span>
+                {item.last_job_id && <div className="schedule-last-job">
+                  <span className={`status schedule-job-status schedule-job-status-${item.last_job_status || "missing"}`}>
+                    <i aria-hidden="true" />{jobLabels[item.last_job_status || ""] || "记录已删除"}
+                  </span>
+                  {item.last_job_status && <button className="schedule-job-link" onClick={() => onOpenJob(item.last_job_id!)}>查看任务</button>}
+                </div>}
+                {item.last_message && <small className="schedule-error">{item.last_message}</small>}
+                {item.last_job_error && <small className="schedule-error">{item.last_job_error}</small>}
+              </div>
+            </td>
             <td><div className="schedule-actions">
               <button className="secondary-button" disabled={busy} onClick={() => { setEditingId(item.id); setDraft({ ...item }); setError(null); }}>修改</button>
               <button className="secondary-button" disabled={busy} onClick={() => void action(() => api.toggleSchedule(item.id, !item.enabled))}>{item.enabled ? "暂停" : "启用"}</button>
