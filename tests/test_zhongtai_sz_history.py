@@ -446,3 +446,11 @@ def test_verified_closed_day_requires_intact_empty_archives(
         assert obj.exclude_verified_closed_days(days) == days[1:]
         assert '20150903' not in obj.state['failures']
         assert obj.state['skipped_dates']['20150903']['reason'] == 'verified_market_closed'
+
+
+def test_explicit_sort_buffer_forwarded(tmp_path):
+    obj = batch(tmp_path)
+    obj.args.sort_buffer_mib = 4096
+    day = SourceDay(obj.args.source / '2020/0102', '20200102')
+    assert obj.converter_command(day, Path('/out')) == [
+        str(obj.args.converter), str(day.path), day.name, '/out', '4096']

@@ -579,3 +579,27 @@ def test_duplicate_archive_requires_equal_decompressed_bytes(tmp_path, different
     if not different:
         report = json.loads((tmp_path / 'out' / DAY / 'review.json').read_text())
         assert len(report['verified_duplicate_archives']) == 1
+
+
+def test_sort_buffer_changes_memory_only(tmp_path):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    pack(source, 'SNAPSHOT', [base('159902'), base()])
+    pack(source, 'SNAPSHOTDW', [depth(), depth('159902')])
+    for buffer in (1, 4096):
+        output = tmp_path / str(buffer)
+        result = subprocess.run([str(BIN), str(source), DAY, str(output), str(buffer)],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        report = json.loads((output / DAY / 'review.json').read_text())
+        assert report['sort_buffer_mib'] == buffer
+    for kind in ('stock', 'etf'):
+        name = f'l2_depth_{kind}.parquet'
+        assert (tmp_path / '1' / DAY / name).read_bytes() == (
+            tmp_path / '4096' / DAY / name).read_bytes()
+    for buffer in ('0', '-1', '65537', '4G'):
+        output = tmp_path / ('bad' + buffer)
+        result = subprocess.run([str(BIN), str(source), DAY, str(output), buffer],
+                                capture_output=True, text=True)
+        assert result.returncode != 0
+        assert not output.exists()

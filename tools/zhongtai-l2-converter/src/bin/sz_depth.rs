@@ -650,7 +650,7 @@ fn emit(
     stats[k][status] += 1;
     Ok(())
 }
-fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
+fn convert(source: &Path, day: &str, root: &Path, sort_buffer_mib: u64) -> Result<()> {
     let d = date(day)?;
     let modern = day >= "20160509";
     let source = source.canonicalize()?;
@@ -687,13 +687,14 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
         }
         w.flush()?;
         drop(w);
-        eprintln!("开始有界外部排序（256MiB缓冲）");
+        eprintln!("开始有界外部排序（{sort_buffer_mib}MiB缓冲）");
+        let sort_buffer = format!("{sort_buffer_mib}M");
         let status = Command::new("sort")
             .env("LC_ALL", "C")
             .args([
                 "--parallel=1",
                 "-S",
-                "256M",
+                &sort_buffer,
                 "-t",
                 "\t",
                 "-k1,1",
@@ -784,7 +785,7 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
         let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,
-            "duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
+            "sort_buffer_mib":sort_buffer_mib,"duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
             "verified_duplicate_archives":files.iter().filter(|p| p.extension().is_some_and(|e| e == "7z") && PathBuf::from(format!("{}.001",p.display())).exists()).collect::<Vec<_>>(),"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
@@ -800,10 +801,24 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
-        args.len() == 3,
-        "用法：zhongtai-sz-depth-converter 原始日目录 YYYYMMDD 输出根目录"
+        args.len() == 3 || args.len() == 4,
+        "用法：zhongtai-sz-depth-converter 原始日目录 YYYYMMDD 输出根目录 [排序缓冲MiB]"
     );
-    convert(Path::new(&args[0]), &args[1], Path::new(&args[2]))
+    let sort_buffer_mib = args
+        .get(3)
+        .map(|s| s.parse::<u64>())
+        .transpose()?
+        .unwrap_or(256);
+    ensure!(
+        sort_buffer_mib > 0 && sort_buffer_mib <= 65536,
+        "排序缓冲必须为1至65536 MiB"
+    );
+    convert(
+        Path::new(&args[0]),
+        &args[1],
+        Path::new(&args[2]),
+        sort_buffer_mib,
+    )
 }
 #[cfg(test)]
 mod tests {

@@ -79,6 +79,7 @@ class ShenzhenBatch(Batch):
         if self.state.get('sources', sources) != sources:
             raise ValueError('续跑原始目录清单与原批次不一致')
         self.state['sources'] = sources
+        self.state['sort_buffer_mib'] = getattr(args, 'sort_buffer_mib', 256)
         policy = args.duplicate_source
         if self.state.get('duplicate_source', policy) != policy:
             raise ValueError('续跑重复日期策略不一致')
@@ -370,7 +371,11 @@ class ShenzhenBatch(Batch):
         return f'zhongtai.cn.{kind}.l2_depth.sz'
 
     def converter_command(self, source, converted):
-        return [str(self.args.converter), str(source.path), source.name, str(converted)]
+        command = [str(self.args.converter), str(source.path), source.name, str(converted)]
+        buffer = getattr(self.args, 'sort_buffer_mib', None)
+        if buffer is not None:
+            command.append(str(buffer))
+        return command
 
     def validate_completed(self, completed, day):
         report_path = completed / 'review.json'
@@ -443,6 +448,8 @@ def main():
     parser.add_argument('--start', default='1900-01-01')
     parser.add_argument('--end', default='2099-12-31')
     parser.add_argument('--workers', type=int, choices=(1, 2, 4, 8, 10), default=1)
+    parser.add_argument('--sort-buffer-mib', type=int, default=256,
+                        help='每个worker的排序缓冲MiB；总预算=workers乘此值，另留系统内存')
     parser.add_argument('--min-free-gib', type=int, default=300)
     parser.add_argument('--poll-seconds', type=float, default=5)
     parser.add_argument('--defer-review', action='store_true',
@@ -451,6 +458,8 @@ def main():
                         help='与defer-review配合：转换结束后等部署就绪标记，再启动审核')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
+    if not 1 <= args.sort_buffer_mib <= 65536:
+        parser.error('sort-buffer-mib必须为1至65536')
     if args.review_ready_file and not args.defer_review:
         parser.error("review-ready-file必须与defer-review一起使用")
     args.sources = [p.resolve() for p in args.source]
