@@ -534,6 +534,8 @@ def test_modern_dedup_keeps_first_numeric_row_and_audits(tmp_path):
     report = json.loads((output / day / 'review.json').read_text())
     assert report['deduplicated_rows'] == [[22, 2], [0, 0]]
     assert len(report['deduplicated_sources']) == 24
+    assert all(isinstance(x['kept_file'], str) and isinstance(x['dropped_file'], str)
+               for x in report['deduplicated_sources'])
     rows = pq.read_table(output / day / 'l2_depth_stock.parquet').to_pylist()
     assert len(rows) == 2  # 不同生成时间的相同业务值保留。
     assert all(r['base_source_row_no'] == 1 and r['base_raw_send_time'] == day + '150000000'

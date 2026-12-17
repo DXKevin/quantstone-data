@@ -747,8 +747,8 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
                 );
                 duplicates[kind(&row.key.0).unwrap()][row.side] += 1;
                 duplicate_sources.push(json!({"symbol":row.key.0,"generated_time":row.key.1,
-                    "side":row.side,"kept_file":files[previous.file].file_name(),"kept_row":previous.line,
-                    "dropped_file":files[row.file].file_name(),"dropped_row":row.line,
+                    "side":row.side,"kept_file":files[previous.file].file_name().unwrap().to_string_lossy(),"kept_row":previous.line,
+                    "dropped_file":files[row.file].file_name().unwrap().to_string_lossy(),"dropped_row":row.line,
                     "kept_transport":previous.values[2..5],"dropped_transport":row.values[2..5]}));
                 continue;
             }
@@ -789,7 +789,7 @@ fn convert(source: &Path, day: &str, root: &Path) -> Result<()> {
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
         fs::remove_file(tmp.join("sorted.tsv"))?;
         fs::rename(&tmp, &target)?;
-        eprintln!("完成：{}", report);
+        eprintln!("完成：日期{day}，输出{rows:?}，去重{duplicates:?}；审计详见review.json");
         Ok(())
     })();
     if let Err(e) = &result {
