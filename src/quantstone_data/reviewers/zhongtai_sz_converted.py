@@ -67,7 +67,8 @@ def review_converted(context: ReviewContext, dataset_id: str, source: Path,
                     raise ValueError(f"抽样非有限数值：{f.name}")
             if rows["trade_date"].to_pylist() != [context.expected_partition] * rows.num_rows:
                 raise ValueError("抽样交易日期不一致")
-            pattern = r"^159[0-9]{3}$" if kind == "etf" else r"^(000|001|002|003|300|301)[0-9]{3}$"
+            pattern = (r"^159[0-9]{3}$" if kind == "etf"
+                       else r"^(000|001|002|003|300|301|302)[0-9]{3}$")
             if not pc.all(pc.match_substring_regex(rows["symbol"], pattern)).as_py():
                 raise ValueError("抽样证券分类错误")
             fmt = "sz_v5" if context.expected_partition >= date(2016, 5, 9) else "sz_legacy"

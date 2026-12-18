@@ -85,7 +85,7 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
             pattern = (
                 r"^159[0-9]{3}$"
                 if ".etf." in dataset_id
-                else r"^(000|001|002|003|300|301)[0-9]{3}$"
+                else r"^(000|001|002|003|300|301|302)[0-9]{3}$"
             )
             _all(pc.match_substring_regex(a["symbol"], pattern), "证券分类错误")
             _all(

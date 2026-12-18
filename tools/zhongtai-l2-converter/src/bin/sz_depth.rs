@@ -21,7 +21,7 @@ const BATCH: usize = 8192;
 const BASE: usize = 14;
 const DEPTH: usize = BASE + 16;
 fn kind(code: &str) -> Option<usize> {
-    if ["000", "001", "002", "003", "300", "301"]
+    if ["000", "001", "002", "003", "300", "301", "302"]
         .iter()
         .any(|x| code.starts_with(x))
     {
@@ -396,6 +396,7 @@ fn stage(
     let modern = day >= "20160509";
     let mut width = None;
     let mut selected = [0u64; 2];
+    let mut prefixes = std::collections::BTreeMap::<String, u64>::new();
     let mut excluded = 0;
     let mut invalid_generated = [0u64; 2];
     let mut cross_day_send = [0u64; 2];
@@ -451,6 +452,7 @@ fn stage(
             code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
             "证券代码格式异常"
         );
+        *prefixes.entry(code[..3].to_string()).or_default() += 1;
         let Some(k) = kind(code) else {
             excluded += 1;
             continue;
@@ -527,7 +529,7 @@ fn stage(
         selected[1]
     );
     Ok(
-        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"width":width,"invalid_generated_time":invalid_generated,"invalid_generated_examples":invalid_examples,"cross_day_send_time":cross_day_send,"padded_empty_offer_queue":padded_empty_queue}),
+        json!({"file":path.file_name().unwrap().to_string_lossy(),"side":side,"rows":rows,"selected":selected,"excluded":excluded,"prefix_counts":prefixes,"width":width,"invalid_generated_time":invalid_generated,"invalid_generated_examples":invalid_examples,"cross_day_send_time":cross_day_send,"padded_empty_offer_queue":padded_empty_queue}),
     )
 }
 // 原始文本按块连续保存，仅排序紧凑索引；不为每个字段分配String。

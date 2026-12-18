@@ -117,3 +117,12 @@ def test_quantity_truncation_warning_is_visible(tmp_path):
     assert result.passed
     assert result.warnings[-1]['rule'] == 'quantity_truncation'
     assert result.warnings[-1]['counts'] == [12, 5]
+
+
+def test_302_stock_passes_converted_review(tmp_path):
+    root, source, context = fixture(tmp_path)
+    table = pq.read_table(source)
+    table = table.set_column(1, table.schema.field('symbol'), pa.array(['302132'] * 100))
+    pq.write_table(table, source, row_group_size=10)
+    receipt(root, source)
+    assert review_converted(context, 'zhongtai.cn.stock.l2_depth.sz', source, root, tmp_path).passed

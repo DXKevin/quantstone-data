@@ -27,6 +27,7 @@ class ImportJobCreate(BaseModel):
     purpose: CollectionOperation = CollectionOperation.INITIAL
     source_root: str = Field(min_length=1, max_length=1024)
     transfer_mode: Literal["move", "copy"] = "move"
+    replace_existing: bool = False
     conversion_report_root: str | None = None
     start_date: date | None = None
     end_date: date | None = None

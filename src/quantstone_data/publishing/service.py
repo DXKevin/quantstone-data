@@ -125,6 +125,7 @@ def publish_partition_transaction(
     row_count: int,
     run: CollectionRun,
     calculate_sha256: bool = True,
+    expected_previous_path: str | None = None,
 ) -> CatalogPartition:
     """在共享短锁中原子发布文件和 Catalog，失败时将文件退回 staging。"""
     target = resolve_partition_target(
@@ -135,6 +136,19 @@ def publish_partition_transaction(
         run.id,
     )
     with _CATALOG_WRITE_LOCK:
+        backup = None
+        previous_file = None
+        if expected_previous_path is not None:
+            current = session.scalar(select(CatalogPartition).where(
+                CatalogPartition.dataset_id == dataset_id,
+                CatalogPartition.partition_key == partition_key,
+            ).execution_options(populate_existing=True))
+            if current is None or current.file_path != expected_previous_path:
+                raise ValueError("分区在扫描后发生变化，请重新扫描再覆盖")
+            previous_file = data_root / expected_previous_path
+            backup = data_root / "revisions" / "import_replacements" / run.id / previous_file.name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            os.link(previous_file, backup)
         try:
             catalog = publish_partition(
                 session,
@@ -147,10 +161,16 @@ def publish_partition_transaction(
                 run=run,
                 calculate_sha256=calculate_sha256,
             )
+            if expected_previous_path is not None:
+                session.flush()
+                _drop_unreferenced_file(session, data_root=data_root, path=expected_previous_path)
             session.commit()
             return catalog
         except Exception:
             session.rollback()
+            if backup is not None and previous_file is not None and not previous_file.exists():
+                previous_file.parent.mkdir(parents=True, exist_ok=True)
+                os.link(backup, previous_file)
             if target.exists() and not artifact_path.exists():
                 artifact_path.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(target, artifact_path)

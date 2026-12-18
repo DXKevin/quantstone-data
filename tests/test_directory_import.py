@@ -167,6 +167,39 @@ def test_directory_import_scans_reviews_and_publishes(tmp_path: Path) -> None:
         assert review.json()["runs"][0]["partition_key"] == "2026-11-18"
 
 
+        # 普通导入不覆盖；显式修复必须给日期，并保留旧文件硬链接备份。
+        old_path = tmp_path / "data" / partitions.json()[0]["file_path"]
+        old_bytes = old_path.read_bytes()
+        _write_order_file(source)
+        changed = pq.read_table(source).slice(0, 1)
+        pq.write_table(changed, source)
+        payload = {
+            "dataset_id": ORDER_ID, "scanner_key": "l2_sz_baidu",
+            "operation": "import_order", "purpose": "repair",
+            "source_root": str(source.parent.parent),
+        }
+        duplicate = client.post("/api/v1/import-jobs", json=payload).json()
+        duplicate = _wait_status(client, duplicate["id"], {"succeeded"})
+        assert duplicate["summary"]["duplicates"] == 1
+        assert old_path.read_bytes() == old_bytes
+        payload["replace_existing"] = True
+        assert client.post("/api/v1/import-jobs", json=payload).status_code == 422
+        payload.update(start_date="2026-11-18", end_date="2026-11-18")
+        replacement = client.post("/api/v1/import-jobs", json=payload)
+        assert replacement.status_code == 202, replacement.text
+        jid = replacement.json()["id"]
+        ready = _wait_status(client, jid, {"review_ready"})
+        assert ready["summary"]["ready"] == 1
+        assert client.post(f"/api/v1/import-jobs/{jid}/execute").status_code == 200
+        completed = _wait_status(client, jid, {"succeeded", "failed"})
+        assert completed["status"] == "succeeded", completed
+        current = client.get(f"/api/v1/catalog/partitions?dataset_id={ORDER_ID}").json()
+        assert len(current) == 1 and current[0]["row_count"] == 1
+        assert not old_path.exists()
+        backups = list((tmp_path / "data/revisions/import_replacements").rglob("*.parquet"))
+        assert len(backups) == 1 and backups[0].read_bytes() == old_bytes
+
+
 def test_legacy_l2_partition_keys_are_migrated_to_iso_dates(tmp_path: Path) -> None:
     database_path = tmp_path / "test.db"
     database_url = f"sqlite:///{database_path.as_posix()}"

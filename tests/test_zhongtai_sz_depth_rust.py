@@ -702,3 +702,25 @@ def test_20161031_quantity_truncation_is_scoped_and_counted(tmp_path):
     report = json.loads((output / day / 'review.json').read_text())
     assert report['quantity_truncation']['counts'] == [[1, 1], [0, 0]]
     assert review_output(path, day).passed
+
+
+def test_302_stock_is_retained_and_excluded_prefixes_are_audited(tmp_path):
+    day = '20260323'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500000'), ('pm', '145900000')]:
+        for side in ['base', 'depth']:
+            rows = [modern_row(day, side, 39, code, clock) if side == 'base'
+                    else modern_row(day, side, code=code, clock=clock)
+                    for code in ['302132', '000001', '159902', '200001', '399006']]
+            modern_pack(source, part, side, rows)
+    output = tmp_path / 'out'
+    result = subprocess.run([str(BIN), str(source), day, str(output)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    stock = pq.read_table(output / day / 'l2_depth_stock.parquet').to_pylist()
+    assert [x['symbol'] for x in stock] == ['000001', '000001', '302132', '302132']
+    assert review_output(output / day / 'l2_depth_stock.parquet', day).passed
+    report = json.loads((output / day / 'review.json').read_text())
+    assert all(x['prefix_counts']['302'] == 1 and x['prefix_counts']['399'] == 1
+               for x in report['inputs'])

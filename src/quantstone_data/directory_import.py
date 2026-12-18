@@ -183,7 +183,7 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
                     entry["errors"] = [{"rule": "missing_file", "path": str(source)}]
                     entries.append(entry)
                     continue
-                if partition_key in existing:
+                if partition_key in existing and not job.parameters.get("replace_existing"):
                     entry["status"] = "duplicate"
                     existing_partition = session.scalar(
                         select(CatalogPartition).where(
@@ -196,6 +196,12 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
                     )
                     entries.append(entry)
                     continue
+                if partition_key in existing:
+                    previous = session.scalar(select(CatalogPartition).where(
+                        CatalogPartition.dataset_id == dataset.id,
+                        CatalogPartition.partition_key == partition_key,
+                    ))
+                    entry["replaces_path"] = previous.file_path
                 try:
                     report = _review_import(
                         job, dataset.id, ReviewContext(source, schema, trade_date),
@@ -363,6 +369,7 @@ def _stage_and_publish(
             row_count=report.row_count,
             run=run,
             calculate_sha256=False,
+            expected_previous_path=entry.get("replaces_path"),
         )
     except Exception:
         if moved_source and not source.exists():
@@ -554,6 +561,10 @@ def create_import_job(
         and payload.start_date > payload.end_date
     ):
         raise HTTPException(status_code=422, detail="开始日期不能晚于结束日期")
+    if payload.replace_existing and (
+        payload.purpose.value != "repair" or not payload.start_date or not payload.end_date
+    ):
+        raise HTTPException(status_code=422, detail="覆盖已有分区必须选择修复并指定日期范围")
     source_root = _resolve_source_root(
         request.app.state.data_root, payload.source_root
     )
@@ -570,6 +581,7 @@ def create_import_job(
             "end_date": payload.end_date.isoformat() if payload.end_date else None,
             "transfer_mode": payload.transfer_mode,
             "conversion_report_root": payload.conversion_report_root,
+            "replace_existing": payload.replace_existing,
             "purpose": payload.purpose.value,
         },
         status=ImportJobStatus.CREATED.value,
