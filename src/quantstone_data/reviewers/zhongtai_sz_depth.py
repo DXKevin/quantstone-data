@@ -52,6 +52,7 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
     count = 0
     invalid_count = 0
     invalid_examples = []
+    channel_mismatch_count = 0
     cross_day_count = 0
     cross_day_examples = []
     try:
@@ -123,8 +124,13 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                     )
                     _time(raw, day, modern, generated)
             both = pc.equal(a["match_status"], "matched")
+            if modern:
+                channel_mismatch_count += pc.sum(pc.not_equal(
+                    pc.filter(a["base_channel_no"], both),
+                    pc.filter(a["depth_channel_no"], both),
+                )).as_py() or 0
             shared = ["raw_generated_time"] + (
-                ["channel_no", "security_id_source", "md_stream_id"]
+                ["security_id_source", "md_stream_id"]
                 if modern
                 else ["raw_send_time"]
             )
@@ -187,6 +193,9 @@ def _review(context: ReviewContext, dataset_id: str) -> ReviewReport:
                                 "标准生成时间记为null；"
                                 "关联仍使用原始完整键。",
                      "examples": invalid_examples},) if invalid_count else ()
+        if channel_mismatch_count:
+            warnings += ({"rule": "channel_mismatch", "count": channel_mismatch_count,
+                          "message": "两侧频道不同，原值分别保留；按证券代码和生成时间关联。"},)
         if cross_day_count:
             warnings += ({"rule": "cross_day_send_time", "count": cross_day_count,
                           "message": f"{cross_day_count}行发送日期与交易日不同，完整保留原始日期；"

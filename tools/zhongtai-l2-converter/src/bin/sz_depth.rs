@@ -633,6 +633,7 @@ fn emit(
     d: NaiveDate,
     outputs: &mut [Output],
     stats: &mut [[u64; 3]; 2],
+    channel_mismatches: &mut [u64; 2],
 ) -> Result<()> {
     ensure!(!group.is_empty() && group.len() <= 2, "关联组异常");
     let mut sides: [Option<&Row>; 2] = [None, None];
@@ -671,8 +672,12 @@ fn emit(
     v[4] = Some(if modern { "sz_v5" } else { "sz_legacy" }.into());
     if modern {
         if let (Some(a), Some(b)) = (sides[0], sides[1]) {
-            for j in [5, 7, 8] {
-                ensure!(a.values[j] == b.values[j], "关联行频道/代码源/行情类别冲突");
+            // 两侧频道是各自来源信息，不是(symbol, OrigTime)业务关联键。
+            if a.values[5] != b.values[5] {
+                channel_mismatches[k] += 1;
+            }
+            for j in [7, 8] {
+                ensure!(a.values[j] == b.values[j], "关联行代码源/行情类别冲突");
             }
         }
     }
@@ -878,6 +883,7 @@ fn convert(
             Output::new(&tmp.join("l2_depth_etf.parquet"))?,
         ];
         let mut stats = [[0u64; 3]; 2];
+        let mut channel_mismatches = [0u64; 2];
         let mut group: Vec<Row> = Vec::new();
         let mut duplicates = [[0u64; 2]; 2]; // kind / side
         let mut duplicate_sources = Vec::new();
@@ -887,7 +893,14 @@ fn convert(
             if let Some(prev) = group.first() {
                 ensure!(prev.key <= row.key, "排序顺序异常");
                 if prev.key != row.key {
-                    emit(&group, &files, d, &mut outputs, &mut stats)?;
+                    emit(
+                        &group,
+                        &files,
+                        d,
+                        &mut outputs,
+                        &mut stats,
+                        &mut channel_mismatches,
+                    )?;
                     group.clear();
                 }
             }
@@ -920,7 +933,14 @@ fn convert(
             }
         }
         if !group.is_empty() {
-            emit(&group, &files, d, &mut outputs, &mut stats)?;
+            emit(
+                &group,
+                &files,
+                d,
+                &mut outputs,
+                &mut stats,
+                &mut channel_mismatches,
+            )?;
         }
         let mut rows = Vec::new();
         for out in outputs {
@@ -944,7 +964,7 @@ fn convert(
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,
+        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,"channel_mismatch_rows":channel_mismatches,
             "sort_mode":if memory_mib.is_some() {"memory"} else {"external"},"memory_budget_mib":memory_mib,"memory_allocated_bytes":memory_allocated_bytes,"sort_buffer_mib":sort_buffer_mib,"duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
             "verified_duplicate_archives":files.iter().filter(|p| p.extension().is_some_and(|e| e == "7z") && PathBuf::from(format!("{}.001",p.display())).exists()).collect::<Vec<_>>(),"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;

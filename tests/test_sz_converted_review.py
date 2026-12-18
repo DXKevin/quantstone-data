@@ -92,3 +92,15 @@ def test_import_defaults_to_full_review_and_converted_is_explicit(tmp_path, monk
         'zhongtai.cn.stock.l2_depth.sz', context, source, tmp_path)
     assert report.passed
     assert calls == ['full']
+
+
+def test_conversion_channel_warning_is_visible(tmp_path):
+    root, source, context = fixture(tmp_path)
+    p = root / 'reports/20211116.json'
+    report = json.loads(p.read_text())
+    report['channel_mismatch_rows'] = [12, 0]
+    p.write_text(json.dumps(report))
+    result = review_converted(context, 'zhongtai.cn.stock.l2_depth.sz', source, root, tmp_path)
+    assert result.passed
+    assert result.warnings[-1]['rule'] == 'channel_mismatch'
+    assert result.warnings[-1]['count'] == 12

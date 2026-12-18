@@ -73,11 +73,16 @@ def review_converted(context: ReviewContext, dataset_id: str, source: Path,
             fmt = "sz_v5" if context.expected_partition >= date(2016, 5, 9) else "sz_legacy"
             if rows["source_format"].to_pylist() != [fmt] * rows.num_rows:
                 raise ValueError("抽样来源版本错误")
-        return ReviewReport(dataset_id, True, count, (), ({
+        warnings = [{
             "rule": "converted_light_review",
             "message": "自有转换报告+复制凭据+页脚+抽样核验，非全量审核",
             "sample_rows": sampled, "sample_row_groups": groups,
-        },))
+        }]
+        mismatches = report.get("channel_mismatch_rows", [0, 0])[["stock", "etf"].index(kind)]
+        if mismatches:
+            warnings.append({"rule": "channel_mismatch", "count": mismatches,
+                             "message": "转换报告记录两侧频道不同；原值分别保留。"})
+        return ReviewReport(dataset_id, True, count, (), tuple(warnings))
     except (ValueError, OSError, KeyError, IndexError, TypeError, pa.ArrowException) as exc:
         return ReviewReport(dataset_id, False, count,
                             ({"rule": "converted_light_review", "message": str(exc)},))

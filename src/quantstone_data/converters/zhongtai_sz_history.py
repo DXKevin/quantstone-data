@@ -257,9 +257,26 @@ class ShenzhenBatch(Batch):
         self.save('scratch_staged_cleaned', current_date=iso(day))
 
     def exclude_verified_closed_days(self, days):
-        # 只列入已核实休市且两份原始盘口文件为空的日期，不按空包推断休市。
+        # 明确核实的休市日期；不将未知缺包/空包泛化为休市。
+        xml_only_closed = {
+            '20210211', '20210212', '20210215', '20210216', '20210217',
+            '20210405', '20210503', '20210504', '20210505', '20210614',
+        }
         result = []
         for source in days:
+            if source.name in xml_only_closed:
+                files = list(source.path.iterdir())
+                if (len(files) != 1 or not files[0].is_file()
+                        or files[0].name != f'securities_{source.name}.xml'):
+                    raise ValueError('已核实休市目录不再是仅证券XML，请检查新增数据')
+                self.state.setdefault('skipped_dates', {})[source.name] = {
+                    'reason': 'verified_market_closed_metadata_only',
+                    'inputs': [{'file': str(files[0]), 'size_bytes': files[0].stat().st_size}],
+                    'reference': 'https://www.szse.cn/disclosure/notice/general/t20201224_583950.html',
+                }
+                self.state['failures'].pop(source.name, None)
+                self.save('verified_closed_date_skipped', current_date=iso(source.name))
+                continue
             if source.name != '20150903':
                 result.append(source)
                 continue

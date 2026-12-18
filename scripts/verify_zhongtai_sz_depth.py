@@ -154,7 +154,7 @@ def verify(root, source):
                 right = pc.fill_null(a['depth_' + name], '0').cast(pa.int64()).to_numpy()
                 assert np.array_equal(left[both], right[both])
             if modern:
-                for name in ('channel_no', 'security_id_source', 'md_stream_id'):
+                for name in ('security_id_source', 'md_stream_id'):
                     left = a['base_' + name].to_numpy(zero_copy_only=False)
                     right = a['depth_' + name].to_numpy(zero_copy_only=False)
                     assert np.array_equal(left[both], right[both])

@@ -479,3 +479,25 @@ def test_resume_discards_adaptive_pool_state(tmp_path):
     assert 'adaptive_memory_mib' not in resumed.state
     assert 'memory_pool_mib' not in resumed.state
     assert 'memory_reserved_mib' not in resumed.state
+
+
+@pytest.mark.parametrize('day', ['20210211', '20210212', '20210215', '20210216', '20210217',
+                                 '20210405', '20210503', '20210504', '20210505', '20210614'])
+def test_verified_2021_closed_dates_metadata_only(tmp_path, day):
+    obj = batch(tmp_path)
+    folder = obj.args.source / day
+    folder.mkdir()
+    (folder / f'securities_{day}.xml').write_text('<securities/>')
+    obj.state['failures'][day] = 'missing archive'
+    assert obj.exclude_verified_closed_days([SourceDay(folder, day)]) == []
+    assert day not in obj.state['failures']
+    assert obj.state['skipped_dates'][day]['reason'] == 'verified_market_closed_metadata_only'
+    (folder / 'am_hq_snap_spot.7z.001').touch()
+    with pytest.raises(ValueError, match='仅证券XML'):
+        obj.exclude_verified_closed_days([SourceDay(folder, day)])
+
+
+def test_unknown_missing_archive_date_is_not_skipped(tmp_path):
+    obj = batch(tmp_path)
+    day = SourceDay(obj.args.source, '20210218')
+    assert obj.exclude_verified_closed_days([day]) == [day]

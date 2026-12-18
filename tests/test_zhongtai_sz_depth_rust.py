@@ -253,7 +253,7 @@ def test_modern_unsafe_join_or_layout_fails(tmp_path, problem):
         elif problem == 'fractional_quantity':
             b[22] = '100.000001'
         else:
-            d[5] = '9999'
+            d[7] = '9999'
         modern_pack(source, part, 'base', rows)
         modern_pack(source, part, 'depth', [d])
     output = tmp_path / 'out'
@@ -656,3 +656,28 @@ def test_memory_and_disk_outputs_identical(tmp_path):
         filename = f'l2_depth_{kind}.parquet'
         assert (tmp_path / 'external' / DAY / filename).read_bytes() == (
             tmp_path / 'memory' / DAY / filename).read_bytes()
+
+
+def test_independent_channels_preserved_without_changing_join(tmp_path):
+    day = '20170707'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '091500000'), ('pm', '145900000')]:
+        b = modern_row(day, 'base', 35, clock=clock)
+        d = modern_row(day, 'depth', clock=clock)
+        d[5] = '1014'
+        modern_pack(source, part, 'base', [b])
+        modern_pack(source, part, 'depth', [d])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    path = output / day / 'l2_depth_stock.parquet'
+    rows = pq.read_table(path).to_pylist()
+    assert len(rows) == 2
+    assert all(x['match_status'] == 'matched' and x['base_channel_no'] == '1011'
+               and x['depth_channel_no'] == '1014' for x in rows)
+    report = json.loads((output / day / 'review.json').read_text())
+    assert report['channel_mismatch_rows'] == [2, 0]
+    reviewed = review_output(path, day)
+    assert reviewed.passed, reviewed.errors
+    assert next(x for x in reviewed.warnings if x['rule'] == 'channel_mismatch')['count'] == 2
