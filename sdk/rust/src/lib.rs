@@ -101,6 +101,9 @@ pub struct ReadOptions {
     pub start: Option<String>,
     pub end: Option<String>,
     pub filters: BTreeMap<String, String>,
+    pub time_field: Option<String>,
+    pub time_start: Option<String>,
+    pub time_end: Option<String>,
 }
 
 impl ReadOptions {
@@ -118,6 +121,22 @@ impl ReadOptions {
         self
     }
 
+    /// Select the contract field used for the half-open time range.
+    pub fn time_field(mut self, value: impl Into<String>) -> Self {
+        self.time_field = Some(value.into());
+        self
+    }
+
+    pub fn time_start(mut self, value: impl Display) -> Self {
+        self.time_start = Some(value.to_string());
+        self
+    }
+
+    pub fn time_end(mut self, value: impl Display) -> Self {
+        self.time_end = Some(value.to_string());
+        self
+    }
+
     /// Add a primary-key filter such as `ts_code=000001.SZ` or
     /// `trade_date=2026-11-24`.
     pub fn filter(mut self, key: impl Into<String>, value: impl Display) -> Self {
@@ -132,6 +151,15 @@ impl ReadOptions {
         }
         if let Some(end) = &self.end {
             pairs.push(("end".to_string(), end.clone()));
+        }
+        for (key, value) in [
+            ("time_field", &self.time_field),
+            ("time_start", &self.time_start),
+            ("time_end", &self.time_end),
+        ] {
+            if let Some(value) = value {
+                pairs.push((key.to_string(), value.clone()));
+            }
         }
         for (key, value) in &self.filters {
             pairs.push((key.clone(), value.clone()));
@@ -181,6 +209,21 @@ impl DownloadOptions {
 
     pub fn filter(mut self, key: impl Into<String>, value: impl Display) -> Self {
         self.read.filters.insert(key.into(), value.to_string());
+        self
+    }
+
+    pub fn time_field(mut self, value: impl Into<String>) -> Self {
+        self.read.time_field = Some(value.into());
+        self
+    }
+
+    pub fn time_start(mut self, value: impl Display) -> Self {
+        self.read.time_start = Some(value.to_string());
+        self
+    }
+
+    pub fn time_end(mut self, value: impl Display) -> Self {
+        self.read.time_end = Some(value.to_string());
         self
     }
 

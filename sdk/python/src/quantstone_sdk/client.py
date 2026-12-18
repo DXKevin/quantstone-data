@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -53,15 +53,19 @@ class QuantStoneClient:
         *,
         start: date | str | None = None,
         end: date | str | None = None,
+        time_field: str | None = None,
+        time_start: datetime | int | str | None = None,
+        time_end: datetime | int | str | None = None,
         **primary_key_filters: object,
     ) -> pa.Table:
-        """按日期范围和主键读取数据，保留契约中的 Arrow 类型。"""
+        """按日期、主键及可选的半开时间区间读取数据，保留契约中的 Arrow 类型。"""
         with NamedTemporaryFile(suffix=".parquet") as target:
             self.download(
                 dataset_id,
                 target.name,
                 start=start,
                 end=end,
+                time_field=time_field, time_start=time_start, time_end=time_end,
                 **primary_key_filters,
             )
             return pq.read_table(target.name)
@@ -72,12 +76,16 @@ class QuantStoneClient:
         *,
         start: date | str | None = None,
         end: date | str | None = None,
+        time_field: str | None = None,
+        time_start: datetime | int | str | None = None,
+        time_end: datetime | int | str | None = None,
         **primary_key_filters: object,
     ):
         return self.read(
             dataset_id,
             start=start,
             end=end,
+            time_field=time_field, time_start=time_start, time_end=time_end,
             **primary_key_filters,
         ).to_pandas()
 
@@ -88,6 +96,9 @@ class QuantStoneClient:
         *,
         start: date | str | None = None,
         end: date | str | None = None,
+        time_field: str | None = None,
+        time_start: datetime | int | str | None = None,
+        time_end: datetime | int | str | None = None,
         format: str = "parquet",
         **primary_key_filters: object,
     ) -> Path:
@@ -96,6 +107,10 @@ class QuantStoneClient:
             parameters["start"] = start.isoformat() if isinstance(start, date) else start
         if end is not None:
             parameters["end"] = end.isoformat() if isinstance(end, date) else end
+        for key, value in (("time_field", time_field), ("time_start", time_start),
+                           ("time_end", time_end)):
+            if value is not None:
+                parameters[key] = value.isoformat() if isinstance(value, datetime) else value
         destination = Path(target)
         destination.parent.mkdir(parents=True, exist_ok=True)
         request = Request(self._url(f"/datasets/{dataset_id}/download", parameters))

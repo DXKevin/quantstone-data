@@ -28,7 +28,7 @@ quantstone-sdk = { path = "../sdk/rust" }
 use quantstone_sdk::{DownloadOptions, QuantStoneClient, ReadOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = QuantStoneClient::new("http://127.0.0.1:8000/api/v1")?;
+    let client = QuantStoneClient::new("http://127.0.0.1:5173/api/v1")?;
 
     for dataset in client.datasets()? {
         println!("{}", dataset["id"]);
@@ -57,3 +57,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 分区数据必须提供日期范围或至少一个主键过滤条件；快照数据可以直接完整读取。字符串主键过滤支持 `*`/`?` 通配符。错误类型
 `QuantStoneError` 会保留服务端 JSON 的 `detail` 文本。
+
+
+## 0.2.0：日内时间范围
+
+```rust
+let options = ReadOptions::new()
+    .start("2026-03-23").end("2026-03-23")
+    .filter("symbol", "302132")
+    .time_field("generated_time")
+    .time_start("2026-03-23T09:30:00")
+    .time_end("2026-03-23T09:31:00");
+let table = client.read("zhongtai.cn.stock.l2_depth.sz", &options)?;
+```
+
+DownloadOptions有同名方法。区间为[start, end)，可省一端；timestamp用无时区完整ISO日期时间，
+最多6位小数秒。整数时间按契约原始编码传值，不自动猜单位：event_time可为93000000，
+沪市中泰snapshot_time为20260323093000。省略time_field使用契约time_field，date字段不支持日内区间。
+日期与时段相交；null不匹配；整数时钟按各日期分别筛选，跨午夜拆两次请求。详见Python说明。
+
+同步更新服务端后使用。path依赖重新编译即可；git依赖更新到包含0.2.0的提交并更新Cargo.lock。
+ReadOptions直接结构体初始化的调用方需补上新字段或使用`..Default::default()`，推荐builder。
+未发布到crates.io。此版本不修改调用方的回放缓存；read仍加载所选结果，并不承诺全局时间排序。
+服务地址示例为5173，兼容保留旧默认8000，建议显式指定。

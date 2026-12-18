@@ -146,3 +146,47 @@ fn api_error_detail_is_preserved() {
         .unwrap_err();
     assert_eq!(error.to_string(), "至少填写一个主键");
 }
+
+#[test]
+fn intraday_bounds_reach_server_for_read_and_download() {
+    let server = MockServer::start();
+    let body = parquet_fixture();
+    let mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/api/v1/datasets/test/download")
+            .query_param("start", "2026-03-23")
+            .query_param("time_field", "event_time")
+            .query_param("time_start", "93000000")
+            .query_param("time_end", "93100000")
+            .query_param("symbol", "302132");
+        then.status(200).body(&body);
+    });
+    let c = client(&server);
+    assert_eq!(
+        c.read(
+            "test",
+            &ReadOptions::new()
+                .start("2026-03-23")
+                .time_field("event_time")
+                .time_start(93000000)
+                .time_end(93100000)
+                .filter("symbol", "302132")
+        )
+        .unwrap()
+        .num_rows(),
+        1
+    );
+    let directory = tempfile::tempdir().unwrap();
+    c.download(
+        "test",
+        directory.path().join("out.parquet"),
+        &DownloadOptions::new()
+            .start("2026-03-23")
+            .time_field("event_time")
+            .time_start(93000000)
+            .time_end(93100000)
+            .filter("symbol", "302132"),
+    )
+    .unwrap();
+    mock.assert_calls(2);
+}

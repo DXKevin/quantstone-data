@@ -415,3 +415,78 @@ def test_recompaction_preserves_annual_rows_and_replaces_repaired_day(tmp_path: 
         "2024-01-02": "ORIGINAL-02",
         "2024-01-03": "REPAIRED-03",
     }
+
+
+def test_intraday_range_pushdown_rows_and_download(tmp_path, monkeypatch):
+    import io
+    from datetime import datetime
+
+    from quantstone_data.models import DatasetField
+
+    with create_client(tmp_path) as client:
+        create_dataset(client)
+        write_partition(client, '2024-01-02', ['A', 'A', 'A', 'A'])
+        with client.app.state.session_factory() as session:
+            dataset = session.get(Dataset, DATASET_ID)
+            schema = dataset.schemas[0]
+            schema.fields.extend([
+                DatasetField(name='generated_time', data_type='timestamp', nullable=True,
+                             position=3, description='时间'),
+                DatasetField(name='event_time', data_type='int32', nullable=True,
+                             position=4, description='整数时间'),
+            ])
+            session.commit()
+            part = session.scalar(select(CatalogPartition))
+            path = client.app.state.data_root / part.file_path
+        table = pq.read_table(path).append_column('generated_time', pa.array([
+            datetime(2024, 1, 2, 9, 30), datetime(2024, 1, 2, 9, 31),
+            datetime(2024, 1, 2, 9, 32), None], type=pa.timestamp('us')))
+        table = table.append_column('event_time', pa.array(
+            [93000000, 93100000, 93200000, None], type=pa.int32()))
+        # 同一物理文件额外放入另一天，验证日期和时段同时裁剪。
+        extra = table.slice(0, 1).set_column(0, 'trade_date', pa.array([date(2024, 1, 3)]))
+        pq.write_table(pa.concat_tables([table, extra]), path, row_group_size=1)
+        original = pq.read_table
+        predicates = []
+
+        def tracked(*args, **kwargs):
+            predicates.append(kwargs.get('filters'))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(pq, 'read_table', tracked)
+        params = {'start': '2024-01-02', 'end': '2024-01-02', 'symbol': 'A',
+                  'time_field': 'generated_time', 'time_start': '2024-01-02T09:30:00',
+                  'time_end': '2024-01-02T09:32:00'}
+        url = f'/api/v1/datasets/{DATASET_ID}'
+        response = client.get(url + '/rows', params=params)
+        assert response.status_code == 200, response.text
+        assert response.json()['matched_count'] == 2
+        assert [r['event_time'] for r in response.json()['rows']] == [93000000, 93100000]
+        assert ('generated_time', '>=', datetime(2024, 1, 2, 9, 30)) in predicates[-1]
+        assert ('generated_time', '<', datetime(2024, 1, 2, 9, 32)) in predicates[-1]
+        for fmt in ('parquet', 'csv'):
+            response = client.get(url + '/download', params={**params, 'format': fmt})
+            assert response.status_code == 200, response.text
+            assert response.headers['X-Row-Count'] == '2'
+            if fmt == 'parquet':
+                assert pq.read_table(io.BytesIO(response.content)).num_rows == 2
+            else:
+                assert pacsv.read_csv(io.BytesIO(response.content)).num_rows == 2
+        response = client.get(url + '/rows', params={
+            'start': '2024-01-02', 'time_field': 'event_time',
+            'time_start': '93100000', 'time_end': '93200000'})
+        assert response.json()['row_count'] == 1
+        response = client.get(url + '/rows', params={
+            'start': '2024-01-02', 'time_field': 'event_time', 'time_start': '94000000'})
+        assert response.json()['row_count'] == 0
+        for override in (
+            {'time_field': 'unknown'}, {'time_field': 'symbol'},
+            {'time_end': params['time_start']}, {'time_end': '2024-01-01T00:00:00'},
+            {'time_start': '09:30:00'}, {'time_start': ''},
+            {'time_start': '2024-01-02T09:30:00+08:00'},
+            {'time_start': '2024-01-02T09:30:00.1234567'},
+            {'time_field': 'event_time', 'time_start': '9999999999999999999'},
+        ):
+            for endpoint in ('/rows', '/download'):
+                response = client.get(url + endpoint, params={**params, **override})
+                assert response.status_code == 422, response.text

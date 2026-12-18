@@ -1,5 +1,12 @@
 # Agent 工作交接
 
+## 2026-12-18 SDK 0.2.0日内查询
+
+- Python/Rust SDK均升级0.2.0，read/read_pandas/download（Rust ReadOptions/DownloadOptions）增加time_field、time_start、time_end；服务端rows/download同步。包含开始、不含结束，可单边，时间字段可非主键，省略时取契约time_field。
+- timestamp传无时区完整ISO日期时间（最多6位小数秒），整数时间按契约原编码；不猜时间单位。空值不匹配，非法字段/类型/边界返回422。日期和主键仍兼容，Parquet读取时下推过滤，不在客户端整日下载后裁剪。
+- 测试覆盖非主键timestamp、整数时间、相邻边界、null、类型溢出、错误日期时间、物理文件多日期裁剪及Parquet/CSV；完整Python415项、Rust6项通过，ruff和clippy通过。Rust首次沙箱测试因禁止绑定socket失败，宿主重跑通过。未涉及前端，无回放缓存/进度条改动。
+- Python wheel已构建var/dist/quantstone_sdk-0.2.0-py3-none-any.whl；两个SDK README有用法与升级说明，未发布PyPI/crates.io，旧默认8000兼容保留，建议显式5173。正在准备部署，实际结果后续追加。
+
 ## 2026-12-18 302回补改为固定4路
 
 - 12:40 CST原6路被OOM终止（systemd Result=oom-kill）。已完成211日，其中210日股票/ETF暂存与复制凭据大小核对通过、1日已发布；对照累计补回1023073行。

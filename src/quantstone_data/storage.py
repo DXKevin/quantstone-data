@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .field_types import arrow_type, normalize_value
 from .file_cleanup import remove_empty_parent_directories
 from .models import CatalogFile, CatalogPartition, Dataset
 from .publishing.catalog_writer import upsert_file
@@ -46,6 +47,9 @@ def read_dataset_rows(
     end: date | None = None,
     limit: int = 1000,
     primary_key_filters: dict[str, str] | None = None,
+    time_field: str | None = None,
+    time_start: str | None = None,
+    time_end: str | None = None,
 ) -> dict:
     dataset = session.get(Dataset, dataset_id)
     if dataset is None:
@@ -55,9 +59,10 @@ def read_dataset_rows(
     schema_version = next(
         item for item in dataset.schemas if item.version == dataset.current_schema_version
     )
+    time_filters = _time_filters(schema_version, time_field, time_start, time_end)
     primary_keys = set(schema_version.primary_key_fields)
     filters = primary_key_filters or {}
-    query_mode = bool(filters) or start is not None or end is not None
+    query_mode = bool(filters or time_filters) or start is not None or end is not None
     unknown_filters = set(filters) - primary_keys
     if unknown_filters:
         raise ValueError(f"只能按主键字段筛选：{', '.join(sorted(primary_keys))}")
@@ -108,6 +113,7 @@ def read_dataset_rows(
             parquet_filters.append(
                 (field_name, "=", _coerce_filter_value(raw_value, schema.field(field_name).type))
             )
+        parquet_filters.extend(time_filters)
         table = pq.read_table(file_path, filters=parquet_filters or None)
         table = _apply_wildcard_filters(table, wildcard_filters)
         files_read += 1
@@ -129,6 +135,42 @@ def read_dataset_rows(
         "columns": columns,
         "rows": rows[:limit],
     }
+
+
+def _time_filters(schema, field, lower, upper):
+    """按契约类型生成[left, right)谓词；不猜测供应商的整数时间编码。"""
+    if lower is None and upper is None:
+        if field is not None:
+            raise ValueError("指定time_field时必须提供time_start或time_end")
+        return []
+    name = field or schema.time_field
+    definition = next((f for f in schema.fields if f.name == name), None)
+    if definition is None:
+        raise ValueError("时间字段不存在，请用time_field指定契约中的字段")
+    if definition.data_type not in {"timestamp", "int32", "int64"}:
+        raise ValueError("时间范围仅支持timestamp或整数编码字段，请显式指定time_field")
+    values = []
+    for raw in (lower, upper):
+        if raw is None:
+            values.append(None)
+            continue
+        if definition.data_type == "timestamp" and not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?", raw
+        ):
+            raise ValueError("时间边界须为无时区完整日期时间，最多6位小数秒")
+        try:
+            value = normalize_value(raw, definition.data_type)
+            if value is None:
+                raise ValueError("时间边界不能为空")
+            pa.scalar(value, type=arrow_type(definition.data_type))
+        except (ValueError, OverflowError, pa.ArrowException) as exc:
+            raise ValueError(f"时间边界与字段类型不匹配：{name}") from exc
+        values.append(value)
+    left, right = values
+    if left is not None and right is not None and left >= right:
+        raise ValueError("time_start必须早于time_end（含开始、不含结束）")
+    return [(name, op, value) for op, value in zip((">=", "<"), values, strict=True)
+            if value is not None]
 
 
 def _coerce_filter_value(value: str, field_type: pa.DataType) -> object:
@@ -184,6 +226,9 @@ def export_dataset_rows(
     file_format: str,
     start: date | None = None,
     end: date | None = None,
+    time_field: str | None = None,
+    time_start: str | None = None,
+    time_end: str | None = None,
 ) -> dict:
     """把主键筛选出的完整结果写为临时 CSV 或 Parquet 文件。"""
     dataset = session.get(Dataset, dataset_id)
@@ -192,6 +237,7 @@ def export_dataset_rows(
     schema_version = next(
         item for item in dataset.schemas if item.version == dataset.current_schema_version
     )
+    time_filters = _time_filters(schema_version, time_field, time_start, time_end)
     primary_keys = set(schema_version.primary_key_fields)
     partition_field = (dataset.storage_policy or {}).get("logical_partition_field")
     if partition_field and not primary_key_filters and start is None and end is None:
@@ -258,6 +304,7 @@ def export_dataset_rows(
                         _coerce_filter_value(raw_value, arrow_schema.field(field_name).type),
                     )
                 )
+            parquet_filters.extend(time_filters)
             table = pq.read_table(file_path, filters=parquet_filters or None)
             table = _apply_wildcard_filters(table, wildcard_filters)
             files_read += 1

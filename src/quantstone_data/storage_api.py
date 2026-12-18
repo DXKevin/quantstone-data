@@ -38,6 +38,9 @@ def read_rows(
     session: SessionDep,
     start: date | None = None,
     end: date | None = None,
+    time_field: str | None = None,
+    time_start: str | None = None,
+    time_end: str | None = None,
     limit: int = 50,
 ) -> dict:
     try:
@@ -50,10 +53,11 @@ def read_rows(
         supplied = _query_filters(
             request,
             schema.primary_key_fields,
-            {"start", "end", "limit"},
+            {"start", "end", "limit", "time_field", "time_start", "time_end"},
         )
         # 无筛选只是预览；提供任意主键条件才进入查询模式。
-        query_mode = bool(supplied) or start is not None or end is not None
+        query_mode = (bool(supplied) or start is not None or end is not None
+                      or time_start is not None or time_end is not None)
         effective_limit = max(1, min(limit, 100_000)) if query_mode else 20
         return read_dataset_rows(
             session,
@@ -61,6 +65,7 @@ def read_rows(
             dataset_id,
             start=start,
             end=end,
+            time_field=time_field, time_start=time_start, time_end=time_end,
             limit=effective_limit,
             primary_key_filters=supplied,
         )
@@ -84,6 +89,9 @@ def download_rows(
     format: str = "parquet",
     start: date | None = None,
     end: date | None = None,
+    time_field: str | None = None,
+    time_start: str | None = None,
+    time_end: str | None = None,
 ) -> FileResponse:
     target: Path | None = None
     try:
@@ -94,7 +102,8 @@ def download_rows(
             item for item in dataset.schemas if item.version == dataset.current_schema_version
         )
         supplied = _query_filters(
-            request, schema.primary_key_fields, {"format", "start", "end"}
+            request, schema.primary_key_fields,
+            {"format", "start", "end", "time_field", "time_start", "time_end"}
         )
         suffix = "csv" if format == "csv" else "parquet"
         target = (
@@ -112,6 +121,7 @@ def download_rows(
             format,
             start=start,
             end=end,
+            time_field=time_field, time_start=time_start, time_end=time_end,
         )
     except KeyError as error:
         raise HTTPException(status_code=404, detail="dataset not found") from error

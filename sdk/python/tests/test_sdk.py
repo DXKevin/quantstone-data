@@ -71,3 +71,30 @@ def test_sdk_discovers_active_datasets_and_reads_typed_parquet(monkeypatch) -> N
     assert "start=2026-11-24" in requested[-1]
     assert "end=2026-11-24" in requested[-1]
     assert "ts_code=000001.SZ" in requested[-1]
+
+
+def test_sdk_time_range_read_and_download(monkeypatch, tmp_path):
+    from datetime import datetime
+    from urllib.parse import parse_qs, urlsplit
+
+    table = pa.table({'event_time': [93000000]})
+    sink = pa.BufferOutputStream()
+    pq.write_table(table, sink)
+    requests = []
+
+    def open_request(request, timeout):
+        requests.append(parse_qs(urlsplit(request.full_url).query))
+        return Response(sink.getvalue().to_pybytes())
+
+    monkeypatch.setattr('quantstone_sdk.client.urlopen', open_request)
+    client = QuantStoneClient('http://example/api/v1')
+    result = client.read('test', start='2026-03-23', end='2026-03-23', symbol='302132',
+                         time_field='generated_time', time_start=datetime(2026, 3, 23, 9, 30),
+                         time_end='2026-03-23T09:31:00')
+    assert result.equals(table)
+    assert requests[-1]['time_start'] == ['2026-03-23T09:30:00']
+    assert requests[-1]['symbol'] == ['302132']
+    client.download('test', tmp_path/'out.parquet', start='2026-03-23',
+                    time_field='event_time', time_start=93000000, time_end=93100000)
+    assert requests[-1]['time_end'] == ['93100000']
+    assert requests[-1]['time_field'] == ['event_time']
