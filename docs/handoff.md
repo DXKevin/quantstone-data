@@ -7,7 +7,11 @@
 - 真实20260323全量正式审核通过：新股票12582587行，补回4860行；旧股票12577727行除record_no外逐字段相同，ETF2391581行相同。
 - 新增显式目录导入replace_existing，要求repair及日期范围；扫描固定旧路径，发布复核，旧文件硬链接保留于revisions/import_replacements/<run_id>，失败恢复。默认导入仍跳过已有日期，界面未增加按钮。
 - 本轮将使用独立imports/zhongtai_sz_depth_prefix_repair与项目var/cache同名NVMe目录，固定6worker/18432MiB。末日先验证实际替换，再全日期转换/逐值对照，最后按月通过HTTP轻量审核覆盖股票；ETF不替换。脚本和清单位于正式项目var/maintenance/sz-prefix-repair-20261218；原始压缩包保留。
-- 完整pytest412项通过（20.04秒，1条既有弃用提示），ruff、Rust4单测、clippy通过；未涉及前端。代码准备提交部署，实际历史替换进度以本节追加结果为准。原20241008损坏源缺口不受此次影响。
+- 完整pytest412项通过（20.04秒，1条既有弃用提示），ruff、Rust4单测、clippy通过；未涉及前端。e87e000已推送并快进正式项目，新二进制原子替换，后端无活动任务时重启且health正常。原20241008损坏源缺口不受此次影响。
+- 正式回补unit为quantstone-sz-prefix-repair.service，Invocation 5f39faaee9e549529c5b5087b7b2fe9d。20260323已成功修复入库，import job 3bc2da2e-fba2-4f45-89b4-7fb0821c0db5，新文件cb0907e4-d555-4eef-87c6-4ff29b383803.parquet；正式rows API按symbol=302132返回4860行。旧文件1232734893字节硬链接备份存在，旧Catalog引用已切换。
+- 02:40 UTC开始剩余265日，宿主确认六个Rust进程分别处理20250217/18/19/20/21/24，均18432MiB。每日期对照旧股票全部非302业务列、ETF全部记录，允许record_no重编号；比较不一致即保留产物停止发布。仍未声称266日全部修复，查看工作根state.json的repaired和comparisons目录。
+- 一次性编排run_repair.py、recent-inventory.json、real-validation.json、旧二进制在正式var/maintenance/sz-prefix-repair-20261218；baseline.json记录原Catalog。先末日真实发布，再全量转换/对照与校验复制，最后按月审核股票；ETF仅对照，不改正式文件。中断时先检查runner.log/state.json与API任务，不删除.partial或备份；STOP文件在日期边界暂停，原始压缩包只读。
+- 下一步：监控这265日，最终逐日核对Catalog新路径/行数、repaired=266、失败清单为空；备份保持保留。若完成再单独决定备份清理，勿自动删。
 
 ## 2026-12-18 用户确认20161031两项数量截断（已发布）
 
