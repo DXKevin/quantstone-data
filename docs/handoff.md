@@ -8,7 +8,7 @@
 - 沪市旧批次到20251113；挂载/mnt/ntfs_ssd/SHL2共93日，9日重叠、84日尾段20251114–20260323待补。独立工作根imports/zhongtai_sh_depth_tail，首日20251114已正式转换/审核/发布，股票9250683行、ETF2989314行。CLI支持固定6worker续跑剩余83日；仍采用既有按月审核发布方式。
 - 完整pytest404项通过（20.95秒，一条既有弃用提示），ruff通过；Rust3单测、clippy通过。未涉及前端。
 - f1d10ff已推送并快进正式项目，新SZ二进制原子替换；旧二进制、20170707.partial、原状态与调查JSON保留在正式项目var/maintenance/l2-anomalies-20261218。修复产物从工作区NVMe移到正式scratch后，由原编排校验复制及移动入库。
-- SZ恢复Invocation f96a180a8a2445a6951f8cd68f7eacc2，继续原全历史根、6worker/18432MiB、先转换后审核；已修正total_dates=2971，清除十个休市失败，20170707双品种已正式发布：股票7660907行602163240字节，ETF159072行8674843字节。独立原始inventory减11个核实休市目录后共2971日，与Catalog核对股票/ETF各2969日，仅缺20161031、20241008；证据catalog-after.json。编排正在结束空月份核对，最终missing字段会在收尾时刷新。现有已发布日期仅跳过检查，不重新转换。
+- SZ恢复Invocation f96a180a8a2445a6951f8cd68f7eacc2，继续原全历史根、6worker/18432MiB、先转换后审核；已修正total_dates=2971，清除十个休市失败，20170707双品种已正式发布：股票7660907行602163240字节，ETF159072行8674843字节。独立原始inventory减11个核实休市目录后共2971日，与Catalog核对股票/ETF各2969日，仅缺20161031、20241008；证据catalog-after.json。编排已finished_with_gaps正常收尾，missing字段与独立核验一致，仅上述两天。现有已发布日期仅跳过检查，不重新转换。
 - SH尾段已正式启动Invocation 07e08c3e2b5742b8a3e722f1f408c681，quantstone-sh-depth-tail.service固定6worker；宿主确认20251117/18/19/20/21/24六个Rust进程，范围20251114–20260323共84日，已发布首日跳过；11月尾段已审核发布至20251128，两品种各2649日（原2638+本轮11），六路已进入12月；本轮仍余73日未发布。工作根下state.json、runner.log及logs/可查进度。
 - 部署前新出现两项ETF增量任务，故没有重启Web。已运行一次性quantstone-l2-reviewer-reload.service（Invocation 4bf4314e35f9401d82b12b252598d19f），上述audit/reload_l2_reviewers_after_idle.py等待本轮沪深批次结束、所有在线任务空闲且无3分钟内计划，再二次确认并重启/健康检查；审核器摘要变化则停止，Web已被其他操作重启则退出。状态reload-status.json、日志reload.log；取消可停止该unit或创建CANCEL_RELOAD。
 - 20170707已单独使用新版完整审核通过，当前Web旧轻量审核仍可正确入库，但不会在导入清单转述新channel_mismatch计数；完整转换报告与独立全量审核证据均已保存，新Web加载后后续审核会展示。普通导入频道规则须待Web重启生效。
