@@ -5,7 +5,9 @@
 - Python/Rust SDK均升级0.2.0，read/read_pandas/download（Rust ReadOptions/DownloadOptions）增加time_field、time_start、time_end；服务端rows/download同步。包含开始、不含结束，可单边，时间字段可非主键，省略时取契约time_field。
 - timestamp传无时区完整ISO日期时间（最多6位小数秒），整数时间按契约原编码；不猜时间单位。空值不匹配，非法字段/类型/边界返回422。日期和主键仍兼容，Parquet读取时下推过滤，不在客户端整日下载后裁剪。
 - 测试覆盖非主键timestamp、整数时间、相邻边界、null、类型溢出、错误日期时间、物理文件多日期裁剪及Parquet/CSV；完整Python415项、Rust6项通过，ruff和clippy通过。Rust首次沙箱测试因禁止绑定socket失败，宿主重跑通过。未涉及前端，无回放缓存/进度条改动。
-- Python wheel已构建var/dist/quantstone_sdk-0.2.0-py3-none-any.whl；两个SDK README有用法与升级说明，未发布PyPI/crates.io，旧默认8000兼容保留，建议显式5173。正在准备部署，实际结果后续追加。
+- Python wheel已构建var/dist/quantstone_sdk-0.2.0-py3-none-any.whl；两个SDK README有用法与升级说明，未发布PyPI/crates.io，旧默认8000兼容保留，建议显式5173。bb8e3fd已推送并快进正式项目；后端队列空闲时重启，health正常；正式.venv已安装wheel 0.2.0。
+- 真实SDK/HTTP验证20260323的302132：全天4860行；09:30–09:31与09:31–09:32各20行，与全天独立Arrow过滤逐字段一致且record_no无交集。证据当前工作区var/tmp/sdk-intraday/live-result.json。原4路回补unit保持同Invocation 977a325e4374463b90d3ef412f48aca6 active，未中断。
+- 其他项目/虚拟环境需自行更新SDK依赖并传入时间参数；本轮未改其回放缓存或UI，也未公开发布包。
 
 ## 2026-12-18 302回补改为固定4路
 
