@@ -136,6 +136,45 @@ fn integer(raw: &str) -> Result<i64> {
     }
     Ok(raw.parse()?)
 }
+// 用户批准仅修复20161031两项总委托量；按十进制原文向零截断，不经浮点。
+fn truncated_quantity(raw: &str) -> Result<(i64, bool)> {
+    let (negative, text) = if let Some(s) = raw.strip_prefix('-') {
+        (true, s)
+    } else {
+        (false, raw.strip_prefix('+').unwrap_or(raw))
+    };
+    let (mantissa, exponent) = match text.find(['e', 'E']) {
+        Some(i) => (&text[..i], text[i + 1..].parse::<i32>()?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    ensure!(!whole.is_empty() || !fraction.is_empty(), "数量为空");
+    ensure!(
+        whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit()),
+        "非法数量文本"
+    );
+    let digits = format!("{whole}{fraction}");
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return Ok((0, false));
+    }
+    let position = whole.len() as i64 + i64::from(exponent) - (digits.len() - trimmed.len()) as i64;
+    if position <= 0 {
+        return Ok((0, true));
+    }
+    ensure!(position <= 19, "数量超出int64范围");
+    let take = (position as usize).min(trimmed.len());
+    let changed = trimmed[take..].bytes().any(|b| b != b'0');
+    let mut integral = trimmed[..take].to_string();
+    integral.extend(std::iter::repeat_n('0', position as usize - take));
+    if negative {
+        integral.insert(0, '-');
+    }
+    Ok((integral.parse()?, changed))
+}
 enum Col {
     S(StringBuilder),
     I(Int64Builder),
@@ -634,6 +673,7 @@ fn emit(
     outputs: &mut [Output],
     stats: &mut [[u64; 3]; 2],
     channel_mismatches: &mut [u64; 2],
+    quantity_truncations: &mut [[u64; 2]; 2],
 ) -> Result<()> {
     ensure!(!group.is_empty() && group.len() <= 2, "关联组异常");
     let mut sides: [Option<&Row>; 2] = [None, None];
@@ -740,6 +780,17 @@ fn emit(
         } else {
             for j in 4..20 {
                 v[BASE + j - 4] = Some(b.values[j].clone());
+            }
+        }
+    }
+    if modern && d == NaiveDate::from_ymd_opt(2016, 10, 31).unwrap() {
+        for (field, offset) in [12, 14].iter().enumerate() {
+            if let Some(raw) = &v[BASE + offset] {
+                if !raw.is_empty() {
+                    let (number, changed) = truncated_quantity(raw)?;
+                    quantity_truncations[k][field] += u64::from(changed);
+                    v[BASE + offset] = Some(number.to_string());
+                }
             }
         }
     }
@@ -884,6 +935,7 @@ fn convert(
         ];
         let mut stats = [[0u64; 3]; 2];
         let mut channel_mismatches = [0u64; 2];
+        let mut quantity_truncations = [[0u64; 2]; 2];
         let mut group: Vec<Row> = Vec::new();
         let mut duplicates = [[0u64; 2]; 2]; // kind / side
         let mut duplicate_sources = Vec::new();
@@ -900,6 +952,7 @@ fn convert(
                         &mut outputs,
                         &mut stats,
                         &mut channel_mismatches,
+                        &mut quantity_truncations,
                     )?;
                     group.clear();
                 }
@@ -940,6 +993,7 @@ fn convert(
                 &mut outputs,
                 &mut stats,
                 &mut channel_mismatches,
+                &mut quantity_truncations,
             )?;
         }
         let mut rows = Vec::new();
@@ -964,7 +1018,7 @@ fn convert(
             );
             ensure!(rows[k] == stats[k].iter().sum::<u64>(), "输出行数不守恒");
         }
-        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,"channel_mismatch_rows":channel_mismatches,
+        let report = json!({"trade_date":day,"source":source,"schema_version":3,"format":if modern {"sz_v5"} else {"sz_legacy"},"inputs":input_stats,"deduplicated_rows":duplicates,"deduplicated_sources":duplicate_sources,"channel_mismatch_rows":channel_mismatches,"quantity_truncation":{"date":"20161031","fields":["total_offer_qty","total_bid_qty"],"rounding":"toward_zero","counts":quantity_truncations},
             "sort_mode":if memory_mib.is_some() {"memory"} else {"external"},"memory_budget_mib":memory_mib,"memory_allocated_bytes":memory_allocated_bytes,"sort_buffer_mib":sort_buffer_mib,"duplicate_policy":"modern same key and exact business fields excluding transport indices 2,3,4; first file then numeric source row",
             "verified_duplicate_archives":files.iter().filter(|p| p.extension().is_some_and(|e| e == "7z") && PathBuf::from(format!("{}.001",p.display())).exists()).collect::<Vec<_>>(),"kinds":["stock","etf"],"status_order":["matched","base_only","depth_only"],"counts":stats,"output_rows":rows,"sort_keys":if modern {vec!["symbol","generated_time"]} else {vec!["symbol","send_time","raw_generated_time_numeric"]},"time_semantics":"Asia/Shanghai local wall clock, no timezone; legacy send precision seconds, v5 milliseconds; legacy generated zero/invalid numeric clock -> null; raw join keys preserved; modern send uses its own calendar date"});
         fs::write(tmp.join("review.json"), serde_json::to_vec_pretty(&report)?)?;
@@ -1016,6 +1070,38 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_quantity_truncation() {
+        for (raw, expected, changed) in [
+            ("1234976.3", 1234976, true),
+            ("496165.1", 496165, true),
+            ("1.23338073E7", 12333807, true),
+            ("1.2349763E7", 12349763, false),
+            ("100.000000", 100, false),
+            ("-123.9", -123, true),
+            (".9", 0, true),
+            ("0001.200e1", 12, false),
+            ("9223372036854775807.9", i64::MAX, true),
+            ("-9223372036854775808.9", i64::MIN, true),
+        ] {
+            assert_eq!(
+                truncated_quantity(raw).unwrap(),
+                (expected, changed),
+                "{raw}"
+            );
+        }
+        for raw in [
+            "NaN",
+            "inf",
+            "1.2.3",
+            "1e",
+            "",
+            "9223372036854775808",
+            "1e20",
+        ] {
+            assert!(truncated_quantity(raw).is_err(), "{raw}");
+        }
+    }
     #[test]
     fn times() {
         let d = date("20140102").unwrap();

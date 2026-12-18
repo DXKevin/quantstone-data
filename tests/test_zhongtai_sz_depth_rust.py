@@ -681,3 +681,24 @@ def test_independent_channels_preserved_without_changing_join(tmp_path):
     reviewed = review_output(path, day)
     assert reviewed.passed, reviewed.errors
     assert next(x for x in reviewed.warnings if x['rule'] == 'channel_mismatch')['count'] == 2
+
+
+def test_20161031_quantity_truncation_is_scoped_and_counted(tmp_path):
+    day = '20161031'
+    source = tmp_path / 'raw'
+    source.mkdir()
+    for part, clock in [('am', '092500000'), ('pm', '130000000')]:
+        b = modern_row(day, 'base', 32, clock=clock)
+        b[22], b[24] = ('1.23338073E7', '496165.1') if part == 'am' else ('100.000000', '200')
+        modern_pack(source, part, 'base', [b])
+        modern_pack(source, part, 'depth', [modern_row(day, 'depth', clock=clock)])
+    output = tmp_path / 'out'
+    r = subprocess.run([str(BIN), str(source), day, str(output)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    path = output / day / 'l2_depth_stock.parquet'
+    rows = pq.read_table(path).to_pylist()
+    assert [r['total_offer_qty'] for r in rows] == [12333807, 100]
+    assert [r['total_bid_qty'] for r in rows] == [496165, 200]
+    report = json.loads((output / day / 'review.json').read_text())
+    assert report['quantity_truncation']['counts'] == [[1, 1], [0, 0]]
+    assert review_output(path, day).passed

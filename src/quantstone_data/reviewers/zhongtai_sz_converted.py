@@ -82,6 +82,12 @@ def review_converted(context: ReviewContext, dataset_id: str, source: Path,
         if mismatches:
             warnings.append({"rule": "channel_mismatch", "count": mismatches,
                              "message": "转换报告记录两侧频道不同；原值分别保留。"})
+        truncation = report.get("quantity_truncation", {})
+        changed = truncation.get("counts", [[0, 0], [0, 0]])[["stock", "etf"].index(kind)]
+        if any(changed):
+            warnings.append({"rule": "quantity_truncation", "fields": truncation["fields"],
+                             "counts": changed,
+                             "message": "20161031两项总委托量按用户决定向零截断小数。"})
         return ReviewReport(dataset_id, True, count, (), tuple(warnings))
     except (ValueError, OSError, KeyError, IndexError, TypeError, pa.ArrowException) as exc:
         return ReviewReport(dataset_id, False, count,

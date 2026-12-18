@@ -104,3 +104,16 @@ def test_conversion_channel_warning_is_visible(tmp_path):
     assert result.passed
     assert result.warnings[-1]['rule'] == 'channel_mismatch'
     assert result.warnings[-1]['count'] == 12
+
+
+def test_quantity_truncation_warning_is_visible(tmp_path):
+    root, source, context = fixture(tmp_path)
+    p = root / 'reports/20211116.json'
+    report = json.loads(p.read_text())
+    report['quantity_truncation'] = {
+        'fields': ['total_offer_qty', 'total_bid_qty'], 'counts': [[12, 5], [0, 0]]}
+    p.write_text(json.dumps(report))
+    result = review_converted(context, 'zhongtai.cn.stock.l2_depth.sz', source, root, tmp_path)
+    assert result.passed
+    assert result.warnings[-1]['rule'] == 'quantity_truncation'
+    assert result.warnings[-1]['counts'] == [12, 5]
