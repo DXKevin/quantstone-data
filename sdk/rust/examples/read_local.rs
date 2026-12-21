@@ -13,12 +13,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .time_end("2026-03-23T09:31:00");
     let client = QuantStoneClient::new("http://127.0.0.1:5173/api/v1")?;
     let start = Instant::now();
-    let http = client.read("zhongtai.cn.stock.l2_depth.sz", &options)?;
+    let http = client
+        .read("zhongtai.cn.stock.l2_depth.sz", &options)
+        .map_err(|e| format!("HTTP读取失败：{e}"))?;
     let http_elapsed = start.elapsed();
     let start = Instant::now();
     let local = client
         .local_mode("/home/hhd_data/quantstone-data")
-        .read("zhongtai.cn.stock.l2_depth.sz", &options)?;
+        .read("zhongtai.cn.stock.l2_depth.sz", &options)
+        .map_err(|e| format!("本地读取失败：{e}"))?;
     let local_elapsed = start.elapsed();
     assert_eq!(
         arrow::compute::concat_batches(http.schema(), http.batches())?,

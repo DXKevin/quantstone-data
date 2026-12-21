@@ -130,3 +130,8 @@ RowFilter执行类型化条件，输出列支持任意顺序，筛选列可以�
 
 本地read以及download目前均在内存中保留所选结果。下载格式仍支持Parquet/CSV，未增加流式
 回放、自动缓存或全局排序。示例`cargo run --example read_local`会比较同一天同一窗口的两种模式。
+
+**Arrow依赖兼容：** 0.4.0使用Arrow/Parquet 60.2（与历史转换器一致）。原54.3读取器在真实
+转换文件上出现`Could not parse metadata: bad data`，更新后本地与HTTP逐值对照通过。
+如果调用项目直接使用SDK暴露的RecordBatch/Schema/Array类型，需要把自己的Arrow相关依赖
+同步对齐到60.2并更新Cargo.lock；不只更新SDK的版本号。没有重写或修改已有数据文件。
