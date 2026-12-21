@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::sync::Arc;
 
 use arrow::array::{Date32Array, RecordBatch, StringArray};
@@ -237,4 +238,128 @@ fn multi_security_projection_read_and_download() {
     // 同一字段后一次builder调用替换先前值，避免隐藏的交集/并集。
     let changed = options.filter("symbol", "B");
     assert!(!changed.filter_sets.contains_key("symbol"));
+}
+
+#[test]
+fn local_read_filters_files_without_downloading_rows() {
+    use arrow::array::{Float64Array, Int32Array};
+    use serde_json::json;
+    let server = MockServer::start();
+    let root = tempfile::tempdir().unwrap();
+    let lease_id = "11111111111111111111111111111111";
+    let relative = format!(".local_reads/{lease_id}/0.parquet");
+    let path = root.path().join(&relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("trade_date", DataType::Date32, false),
+        Field::new("symbol", DataType::Utf8, false),
+        Field::new("event_time", DataType::Int32, true),
+        Field::new("close", DataType::Float64, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Date32Array::from(vec![
+                19723, 19724, 19724, 19724, 19724, 19724,
+            ])),
+            Arc::new(StringArray::from(vec!["A", "A", "B", "C", "A", "A"])),
+            Arc::new(Int32Array::from(vec![
+                Some(93000000),
+                Some(93000000),
+                Some(93000000),
+                Some(93000000),
+                Some(93100000),
+                None,
+            ])),
+            Arc::new(Float64Array::from(vec![10., 20., 30., 40., 50., 60.])),
+        ],
+    )
+    .unwrap();
+    let mut writer = ArrowWriter::try_new(File::create(&path).unwrap(), schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let manifest = json!({"version":1,"lease_id":lease_id,"columns":["close"],"files":[{
+    "path":relative,"size_bytes":path.metadata().unwrap().len(),"row_groups":[0],
+    "predicates":[
+        {"field":"trade_date","op":"in","values":["2024-01-02"]},
+        {"field":"symbol","op":"in","values":["A","C"]},
+        {"field":"symbol","op":"regex","values":["^[AC]$"]},
+        {"field":"event_time","op":">=","values":["93000000"]},
+        {"field":"event_time","op":"<","values":["93100000"]}
+    ]}]});
+    let plan = server.mock(|when, then| {
+        when.method(POST).path("/api/v1/datasets/demo/local-read");
+        then.status(200).json_body(manifest.clone());
+    });
+    let renew = server.mock(|when, then| {
+        when.method(POST)
+            .path(format!("/api/v1/datasets/local-reads/{lease_id}/renew"));
+        then.status(200).json_body(json!({"ok":true}));
+    });
+    let release = server.mock(|when, then| {
+        when.method(DELETE)
+            .path(format!("/api/v1/datasets/local-reads/{lease_id}"));
+        then.status(200).json_body(json!({"released":true}));
+    });
+    let remote = server.mock(|when, then| {
+        when.method(GET).path("/api/v1/datasets/demo/download");
+        then.status(500);
+    });
+    let local = client(&server).local_mode(root.path());
+    let result = local.read("demo", &ReadOptions::new()).unwrap();
+    assert_eq!(result.num_rows(), 2);
+    assert_eq!(result.num_columns(), 1);
+    let values: Vec<f64> = result
+        .batches()
+        .iter()
+        .flat_map(|b| {
+            b.column(0)
+                .as_any()
+                .downcast_ref::<Float64Array>()
+                .unwrap()
+                .values()
+                .to_vec()
+        })
+        .collect();
+    assert_eq!(values, vec![20., 40.]);
+    let target = root.path().join("export.parquet");
+    local
+        .download("demo", &target, &DownloadOptions::new())
+        .unwrap();
+    let reader = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+        File::open(target).unwrap(),
+    )
+    .unwrap()
+    .build()
+    .unwrap();
+    assert_eq!(reader.map(|b| b.unwrap().num_rows()).sum::<usize>(), 2);
+    local
+        .download(
+            "demo",
+            root.path().join("export.csv"),
+            &DownloadOptions::new().format(Format::Csv),
+        )
+        .unwrap();
+    assert!(
+        std::fs::read_to_string(root.path().join("export.csv"))
+            .unwrap()
+            .starts_with("close\n")
+    );
+    let mut empty_manifest = manifest.clone();
+    empty_manifest["files"][0]["row_groups"] = json!([]);
+    let empty = server.mock(|when, then| {
+        when.method(POST).path("/api/v1/datasets/empty/local-read");
+        then.status(200).json_body(empty_manifest);
+    });
+    let empty_table = local.read("empty", &ReadOptions::new()).unwrap();
+    assert_eq!(empty_table.num_rows(), 0);
+    assert_eq!(empty_table.schema().field(0).name(), "close");
+    empty.assert_calls(1);
+    // Local failure still releases the lease and never falls back to HTTP data downloads.
+    std::fs::remove_file(path).unwrap();
+    assert!(local.read("demo", &ReadOptions::new()).is_err());
+    plan.assert_calls(4);
+    renew.assert_calls(5);
+    release.assert_calls(5);
+    remote.assert_calls(0);
 }

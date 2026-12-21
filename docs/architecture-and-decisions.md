@@ -97,7 +97,7 @@ BacktestDailyBar
 - 数据目录、运行记录、错误和隔离数据管理；
 - 通用 API/SDK：发现数据集、查看 Schema、查看覆盖、读取数据。
 
-Python SDK 位于仓库 `sdk/python/`，以 HTTP API 为稳定边界，不直接读取服务器 SQLite 或拼接物理 Parquet 路径。首版
+Python SDK 位于仓库 `sdk/python/`，以 HTTP API 为元数据边界，不直接读取服务器 SQLite 或自行拼接发布文件路径。0.4.0起显式local模式可通过API固定的清单读取本机Parquet。首版
 提供数据集发现、契约描述、覆盖摘要、按日期范围及主键读取，并返回保持契约类型的 PyArrow
 Table。分区数据必须至少指定日期范围或一个主键条件，避免误读完整逐笔数据集；快照数据允许
 完整读取。主键字符串筛选支持 `*`/`?` 通配符，通配符在分区裁剪后按字符串匹配；无筛选的
@@ -107,8 +107,7 @@ Table。分区数据必须至少指定日期范围或一个主键条件，避免
 支持 `active_only=false` 获取全部；Python SDK 对应 `contracts()`，Rust SDK 对应
 `contracts()` / `contracts_with_options()`。这样 AI 和工具无需逐个 `describe`。
 
-Rust SDK 位于仓库 `sdk/rust/`，同样只通过 HTTP API 读取，不直接访问服务器 SQLite 或
-Parquet 路径。方法名和参数语义与 Python SDK 对齐：`datasets`、`describe`、`coverage`、
+Rust SDK 位于仓库 `sdk/rust/`，默认通过 HTTP API 读取；0.4.0起显式local模式通过API租约清单读取本机Parquet，不直接访问SQLite。方法名和参数语义与 Python SDK 对齐：`datasets`、`describe`、`coverage`、
 `read`、`download`；`read` 返回本 crate 的 Arrow `Table` 包装，因为 Rust Arrow 没有
 PyArrow 同名的 owned Table 类型。Rust 没有 Pandas 对应物，因此不提供 `read_pandas`。
 
@@ -1612,3 +1611,13 @@ Catalog当前有效日期，不能绕过被新delta覆盖的旧分区。null时�
 Python SDK支持filters字典及列表关键字，Rust保留原filters并增加filter_sets/filter_in及columns。
 两个SDK拒绝空集合，避免省略条件而扩大读取范围；版本均为0.3.0，需同步升级服务端。
 不承诺跨文件全局排序，也不承诺查询耗时按传输量同比缩短；直接本地文件访问仍未实现。
+
+### SDK 0.4.0：Catalog固定快照的本地读取（2026-12-21）
+
+- POST /api/v1/datasets/{id}/local-read接受与download相同的筛选/columns（不含format），返回v1读取清单；POST /datasets/local-reads/{lease_id}/renew续期，DELETE同路径释放。
+- 在共享catalog_write_lock内读取Catalog有效分区并对每个物理文件创建硬链接，清单只包含这些日期的谓词；年度物理文件中的过期分区不能泄漏。锁外读取已固定文件footer生成候选行组，不在服务端导出数据。
+- 硬链接位于data_root/.local_reads/<随机ID>，不复制内容。发布/合并继续原子替换，链接固定旧inode；不支持对发布文件原地修改。不允许跨文件系统复制回退。
+- 租约元数据持久化，10分钟期限，每文件开始续期；SDK始终用已打开句柄读完该文件。正常/异常结束释放，崩溃由启动及每60秒清理回收；跨文件过期时明确失败，不返回部分结果。服务重启保留有效租约。
+- 永久删除在共享Catalog锁下重审并阻止有效本地租约，防止宣称永久删除却仍被快照持有。租约释放或过期后重新审查即可。权限边界仍为可信内网及本机文件权限，不因local模式新增远程认证。
+- Python mode=local/local_data_root和Rust local_mode显式启用，HTTP为默认。只允许读取配置根下对应租约目录，检查文件大小；不扫描目录、不直连SQLite、不自动HTTP回退。类型化筛选、列投影、通配符及空结果保持兼容。
+- Python与Rust read/download本地模式均保留所选结果于内存，未提供流式全历史导出、回放缓存或跨文件全局排序。实际性能取决于原始文件I/O/解压及缓存，不能由少量样本宣称固定加速倍数。

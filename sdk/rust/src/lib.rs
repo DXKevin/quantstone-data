@@ -3,7 +3,9 @@
 //! The public surface mirrors the Python SDK: discover datasets, inspect
 //! contracts and coverage, read typed Arrow tables, and download server
 //! generated Parquet/CSV files. It deliberately does not read server SQLite or
-//! physical Parquet paths directly.
+//! physical Parquet paths except through an explicit Catalog-pinned local read plan.
+
+mod local;
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -318,6 +320,7 @@ pub struct QuantStoneClient {
     base_url: String,
     timeout: Duration,
     http: HttpClient,
+    local_data_root: Option<PathBuf>,
 }
 
 impl QuantStoneClient {
@@ -337,7 +340,14 @@ impl QuantStoneClient {
             base_url,
             timeout,
             http,
+            local_data_root: None,
         })
+    }
+
+    /// Explicit local mode: API supplies a pinned manifest, data stays on this filesystem.
+    pub fn local_mode(mut self, data_root: impl Into<PathBuf>) -> Self {
+        self.local_data_root = Some(data_root.into());
+        self
     }
 
     pub fn base_url(&self) -> &str {
@@ -387,6 +397,9 @@ impl QuantStoneClient {
     /// date range or at least one primary-key filter; the server enforces that
     /// rule and returns a 422 error otherwise.
     pub fn read(&self, dataset_id: &str, options: &ReadOptions) -> Result<Table, QuantStoneError> {
+        if self.local_data_root.is_some() {
+            return self.read_local(dataset_id, options);
+        }
         let bytes = self.download_bytes(dataset_id, Format::Parquet, &options.query_pairs()?)?;
         let builder = ParquetRecordBatchReaderBuilder::try_new(bytes)?;
         let schema = builder.schema().clone();
@@ -404,6 +417,36 @@ impl QuantStoneClient {
         let target = target.as_ref().to_path_buf();
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
+        }
+        if self.local_data_root.is_some() {
+            let table = self.read_local(dataset_id, &options.read)?;
+            let file = File::create(&target)?;
+            match options.format {
+                Format::Parquet => {
+                    let properties = parquet::file::properties::WriterProperties::builder()
+                        .set_compression(parquet::basic::Compression::ZSTD(Default::default()))
+                        .build();
+                    let mut writer = parquet::arrow::ArrowWriter::try_new(
+                        file,
+                        table.schema.clone(),
+                        Some(properties),
+                    )?;
+                    for batch in &table.batches {
+                        writer.write(batch)?;
+                    }
+                    writer.close()?;
+                }
+                Format::Csv => {
+                    let mut writer = arrow::csv::Writer::new(file);
+                    if table.batches.is_empty() {
+                        writer.write(&RecordBatch::new_empty(table.schema.clone()))?;
+                    }
+                    for batch in &table.batches {
+                        writer.write(batch)?;
+                    }
+                }
+            }
+            return Ok(target);
         }
         let mut pairs = options.read.query_pairs()?;
         pairs.push(("format".to_string(), options.format.as_str().to_string()));

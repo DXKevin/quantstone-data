@@ -103,3 +103,30 @@ let table = client.read("zhongtai.cn.stock.l2_depth.sz", &options)?;
 ReadOptions新增`filter_sets`和`columns`，直接结构体初始化需使用`..Default::default()`；
 原`filters: BTreeMap<String, String>`保持不变。枚举新增InvalidOptions，穷尽匹配需同步调整。
 HTTP重复参数及其他细节与Python SDK一致，未增加本地文件读取，未发布到crates.io。
+
+## 0.4.0：本机直接读取
+
+```rust
+let client = QuantStoneClient::new("http://127.0.0.1:5173/api/v1")?
+    .local_mode("/home/hhd_data/quantstone-data");
+let options = ReadOptions::new()
+    .start("2026-03-23").end("2026-03-23")
+    .filter_in("symbol", ["302132", "000001"])
+    .columns(["symbol", "generated_time", "last_px"])
+    .time_field("generated_time")
+    .time_start("2026-03-23T09:30:00")
+    .time_end("2026-03-23T09:31:00");
+let table = client.read("zhongtai.cn.stock.l2_depth.sz", &options)?;
+```
+
+默认HTTP不变，`local_mode`显式启用本地读取，read/download的筛选参数不变。
+API只返回元数据；Rust直接打开指定数据根下的租约硬链接，按服务端选定的行组和Parquet
+RowFilter执行类型化条件，输出列支持任意顺序，筛选列可以不返回。不扫描目录或直读SQLite。
+
+需同步升级服务端0.4.0、具有共享数据根读取权限；失败不自动回退HTTP。
+硬链接不复制文件内容，修复/合并不会改变已经取得的版本。每文件前续期10分钟，文件句柄固定
+当前读取；结束释放，异常退出由服务端每分钟过期回收。永久删除被有效读取租约阻止。
+超过租约期限且尚有未打开文件时请求失败，应整体重试。其他约束与Python本地模式相同。
+
+本地read以及download目前均在内存中保留所选结果。下载格式仍支持Parquet/CSV，未增加流式
+回放、自动缓存或全局排序。示例`cargo run --example read_local`会比较同一天同一窗口的两种模式。

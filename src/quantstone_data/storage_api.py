@@ -191,3 +191,56 @@ def dataset_coverage(dataset_id: str, request: Request, session: SessionDep) -> 
         "last_partition": last,
         "missing_files": missing_files,
     }
+
+
+@router.post("/{dataset_id}/local-read")
+def local_read_plan(
+    dataset_id: str, request: Request, session: SessionDep,
+    start: date | None = None, end: date | None = None,
+    time_field: str | None = None, time_start: str | None = None, time_end: str | None = None,
+) -> dict:
+    from .local_read import create_local_plan
+
+    try:
+        dataset = session.get(Dataset, dataset_id)
+        if dataset is None:
+            raise KeyError(dataset_id)
+        schema = next(s for s in dataset.schemas if s.version == dataset.current_schema_version)
+        filters = _query_filters(
+            request, schema.primary_key_fields,
+            {'start', 'end', 'time_field', 'time_start', 'time_end', 'columns'},
+        )
+        return create_local_plan(session, request.app.state.data_root, dataset_id,
+                                 filters, _query_columns(request), start, end,
+                                 time_field, time_start, time_end)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail='dataset not found') from error
+    except MissingCatalogFilesError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except OSError as error:
+        raise HTTPException(status_code=409, detail=f'无法固定本地读取文件：{error}') from error
+
+
+@router.post('/local-reads/{lease_id}/renew')
+def renew_local_read(lease_id: str, request: Request) -> dict:
+    from .local_read import renew_lease
+
+    try:
+        return renew_lease(request.app.state.data_root, lease_id)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=410, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.delete('/local-reads/{lease_id}')
+def release_local_read(lease_id: str, request: Request) -> dict:
+    from .local_read import release_lease
+
+    try:
+        release_lease(request.app.state.data_root, lease_id)
+        return {'released': True}
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

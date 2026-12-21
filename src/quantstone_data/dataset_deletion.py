@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .database import get_session
+from .local_read import active_datasets
 from .logging_config import log_event
 from .models import (
     CatalogFile,
@@ -27,6 +28,7 @@ from .models import (
     DatasetSchemaVersion,
     MaintenanceJob,
 )
+from .publishing.service import catalog_write_lock
 from .schedules import SCHEDULE_LOCK
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
@@ -81,6 +83,9 @@ def build_deletion_review(session: Session, data_root: Path, ids: list[str]) -> 
         raise HTTPException(status_code=404, detail=f"数据集不存在：{'、'.join(missing)}")
 
     blockers: list[str] = []
+    reading = active_datasets(data_root) & set(ids)
+    if reading:
+        blockers.append(f"存在进行中的本地读取，请稍后删除：{', '.join(sorted(reading))}")
     for schedule in session.scalars(select(CollectionSchedule)):
         if set(dataset_ids).intersection(schedule.output_dataset_ids):
             blockers.append(f"请先删除关联定时任务：{schedule.dataset_id}（{schedule.id}）")
@@ -165,7 +170,7 @@ def review_dataset_deletion(
 
 @router.post("/batch-delete")
 def delete_datasets(payload: DeletionCommit, request: Request, session: SessionDep) -> dict:
-    with SCHEDULE_LOCK:
+    with SCHEDULE_LOCK, catalog_write_lock():
         return _delete_datasets(payload, request, session)
 
 

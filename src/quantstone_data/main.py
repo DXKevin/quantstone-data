@@ -28,6 +28,7 @@ from .dataset_presets import router as dataset_presets_router
 from .directory_import import recover_interrupted_import_jobs
 from .directory_import import router as directory_import_router
 from .l2_path_migration import migrate_l2_directory_paths
+from .local_read import LeaseCleaner
 from .logging_config import configure_logging, log_event
 from .maintenance import recover_interrupted_maintenance_jobs
 from .maintenance import router as maintenance_router
@@ -113,10 +114,13 @@ def create_app(
         scheduler = CollectionScheduler(app.state)
         app.state.collection_scheduler = scheduler
         scheduler.start()
+        lease_cleaner = LeaseCleaner(resolved_data_root)
+        lease_cleaner.start()
         log_event("application_started", data_root=resolved_data_root)
         try:
             yield
         finally:
+            lease_cleaner.shutdown()
             scheduler.shutdown()
             executor.shutdown()
             log_event("application_stopped")

@@ -1,5 +1,14 @@
 # Agent 工作交接
 
+## 2026-12-21 SDK 0.4.0本机读取（代码完成，待部署验证）
+
+- Python mode=local/local_data_root、Rust local_mode显式启用本机Parquet读取，默认HTTP不变；read/download复用主键集合、columns、日期和时间条件。API只传清单，不生成数据导出文件；不扫目录、不直读SQLite、失败不自动回退HTTP。
+- 新增POST datasets/{id}/local-read及租约renew/DELETE。共享Catalog短锁内固定有效日期与硬链接，锁外读footer选行组；链接在data_root/.local_reads，原始文件内容不复制。修复/年度合并原子替换不会改变已固定inode。
+- 租约持久化10分钟，客户端每文件开始续期，打开后固定句柄；结束/异常释放，崩溃和释放失败每60秒过期清理，服务重启保留有效租约。跨文件过期会明确失败，需整体重试；永久删除共享同一短锁并阻止有效租约。
+- Python本地使用Parquet谓词和列投影，Rust使用服务端候选行组+Arrow RowFilter并保持输出顺序。两者仍在内存中保留所选结果（本地download也如此），尚无流式回放/全历史导出。显式数据根须具有共享文件读取权限且支持硬链接。
+- 完整Python422项通过（24.62秒，既有弃用提示），Rust8项通过，ruff/clippy/diff通过。测试覆盖旧inode替换、重启保留、过期及异常清理、删除审查、年度分区裁剪、类型/时间/证券筛选、隐藏筛选列、CSV/Parquet及零匹配。pytest配置明确使用本工作区src和sdk/python/src，避免误测正式项目已安装版本。
+- wheel已生成var/dist/quantstone_sdk-0.4.0-py3-none-any.whl；两个SDK README及Rust read_local示例已更新。下一步：推送、快进正式项目，空闲后重启，真实Python/Rust与HTTP逐值对照并检查租约释放。当前条目不代表已经正式部署。
+
 ## 2026-12-21 SDK 0.3.0多证券筛选与字段选择
 
 - API rows/download支持重复主键参数（同字段IN、跨字段AND）和重复columns参数，输出字段顺序按请求；单值主键及通配符保持兼容，多值限精确值。

@@ -80,3 +80,41 @@ table = qs.read(
 
 先升级服务端，再在调用项目自己的Python环境安装`./sdk/python`或0.3.0 wheel。
 本轮不增加直接本地文件读取，也不改变存储格式或回放缓存。
+
+## 0.4.0：本机直接读取
+
+```python
+qs = QuantStoneClient(
+    "http://127.0.0.1:5173/api/v1",
+    mode="local",
+    local_data_root="/home/hhd_data/quantstone-data",
+)
+table = qs.read(
+    "zhongtai.cn.stock.l2_depth.sz",
+    start="2026-03-23", end="2026-03-23",
+    symbol=["302132", "000001"],
+    columns=["symbol", "generated_time", "last_px"],
+    time_field="generated_time",
+    time_start="2026-03-23T09:30:00", time_end="2026-03-23T09:31:00",
+)
+```
+
+默认仍是`mode="http"`。local模式同样支持read/read_pandas/download；先调用API取得Catalog当前
+有效分区清单，再直接读取本机Parquet，API只传元数据，不生成或传输数据导出文件。
+不直接读取SQLite，也不扫描datasets目录。服务端和SDK必须都升级0.4.0。
+
+`local_data_root`必须指向与服务端相同的数据根目录，并有读取权限；另一台机器自己的同名空目录
+不能使用。读取失败会明确报错，不自动回退HTTP。API仍需要运行，用于获取、续期和释放读取清单。
+
+服务端在数据根的`.local_reads/<租约ID>/`创建同盘硬链接，不复制Parquet内容；因此已开始的读取
+不受之后修复/合并/原路径删除影响。不能原地修改已发布文件，发布操作必须继续使用原子替换。
+如果数据文件在其他文件系统且无法硬链接，会拒绝本地模式，不退化为整文件拷贝。
+
+SDK在每个文件开始前续期10分钟，文件打开后使用同一个句柄直到读完；正常/异常结束均尝试释放。
+进程崩溃或释放请求失败时，服务端每分钟清理过期链接，服务重启也保留未过期租约。
+若两文件间超过10分钟且租约已过期，读取失败，调用方需重新发起，不返回混合版本或部分结果。
+存在有效租约时永久删除数据集会被阻止，释放或过期后可重新审查删除。
+
+本地read仍将筛选结果装入内存；本地download读取后写出Parquet/CSV，也不是流式全历史导出。
+本轮不包含查询缓存或分批回放接口。节省的是导出序列化、HTTP传输和再次解码；原始文件读取、
+过滤和解压仍存在，小查询不保证比HTTP快。
