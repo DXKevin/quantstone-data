@@ -1,5 +1,21 @@
 # Agent 工作交接
 
+## 2026-12-21 SDK 0.3.0多证券筛选与字段选择
+
+- API rows/download支持重复主键参数（同字段IN、跨字段AND）和重复columns参数，输出字段顺序按请求；单值主键及通配符保持兼容，多值限精确值。
+- Parquet读取直接使用IN谓词与columns，分区/时间/精确筛选字段不必返回；通配符额外读取自身筛选列后移除。空/重复/未知列、多值空项及非法类型拒绝，零匹配保留投影Schema。
+- Python SDK新增filters字典、columns，原主键关键字可传列表；Rust新增filter_in/columns，保留原filters字段。版本均0.3.0，必须先升级服务端。两端空集合本地拒绝；Rust直接结构体初始化及穷尽错误枚举需适配新增字段/InvalidOptions。
+- 完整Python测试418项通过，Rust7项通过，ruff、clippy、diff检查通过；新增测试覆盖年度文件日期裁剪、多证券/时间交集、未投影筛选列、返回顺序、CSV/Parquet、空结果及下推参数。首次CSV测试错误地要求自动推断类型与Parquet相同，已改为比较CSV值并独立检查Parquet类型后全量通过。
+- 下一步：构建wheel、推送并快进正式项目，确认后台空闲后重启，再以真实盘口数据验证结果和传输量；本条尚不代表正式服务已升级。无前端改动，不涉及直接本地读取或调用项目回放缓存。
+
+## 2026-12-21 历史盘口缺口与压缩包核验
+
+- 302回补已于12月18日13:39 CST完成266/266日，补回1289521行，15项导入成功；下文运行中记录为历史过程。旧文件备份保留。
+- 独立对照来源inventory与Catalog：沪市2724预期/2722已发布，缺20240205、20240403；深市排除11个已核实休市目录后2971预期/2970已发布，缺20241008。两品种相同，来源截至20260323。
+- 上述三目录全部41组压缩包逐分卷MD5及7z完整校验：38组正常、3组Data Error；两个沪市日期Entrust/Tick/StockTick及深圳上下午order/trade均正常，没有缺卷。
+- 损坏卷：SHJYS/2024/20240205/Snapshot.7z.027；SHJYS/2024/20240403/Snapshot.7z.004、.021；SZL2/2024/1008/pm_hq_snap_spot.7z.002。源根/mnt/ntfs_hdd；需重新获取这4卷后验证整包再回补，不推断正常压缩包的业务数据已经审核。
+- 完整只读校验报告在工作区var/tmp/l2-archive-audit-20261221/results.json及同目录日志，原始文件未更改。
+
 ## 2026-12-18 SDK 0.2.0日内查询
 
 - Python/Rust SDK均升级0.2.0，read/read_pandas/download（Rust ReadOptions/DownloadOptions）增加time_field、time_start、time_end；服务端rows/download同步。包含开始、不含结束，可单边，时间字段可非主键，省略时取契约time_field。

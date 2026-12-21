@@ -66,6 +66,8 @@ pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8000/api/v1";
 /// Errors returned by the Rust SDK.
 #[derive(Debug, thiserror::Error)]
 pub enum QuantStoneError {
+    #[error("查询参数无效：{0}")]
+    InvalidOptions(String),
     #[error("{0}")]
     Api(String),
     #[error("无法访问 QuantStone API：{0}")]
@@ -101,6 +103,8 @@ pub struct ReadOptions {
     pub start: Option<String>,
     pub end: Option<String>,
     pub filters: BTreeMap<String, String>,
+    pub filter_sets: BTreeMap<String, Vec<String>>,
+    pub columns: Option<Vec<String>>,
     pub time_field: Option<String>,
     pub time_start: Option<String>,
     pub time_end: Option<String>,
@@ -140,11 +144,36 @@ impl ReadOptions {
     /// Add a primary-key filter such as `ts_code=000001.SZ` or
     /// `trade_date=2026-11-24`.
     pub fn filter(mut self, key: impl Into<String>, value: impl Display) -> Self {
-        self.filters.insert(key.into(), value.to_string());
+        let key = key.into();
+        self.filter_sets.remove(&key);
+        self.filters.insert(key, value.to_string());
         self
     }
 
-    fn query_pairs(&self) -> Vec<(String, String)> {
+    /// Match any exact value for one primary key (AND across different keys).
+    pub fn filter_in<I, V>(mut self, key: impl Into<String>, values: I) -> Self
+    where
+        I: IntoIterator<Item = V>,
+        V: Display,
+    {
+        let key = key.into();
+        self.filters.remove(&key);
+        self.filter_sets
+            .insert(key, values.into_iter().map(|v| v.to_string()).collect());
+        self
+    }
+
+    /// Select output fields in the requested order.
+    pub fn columns<I, S>(mut self, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.columns = Some(columns.into_iter().map(Into::into).collect());
+        self
+    }
+
+    fn query_pairs(&self) -> Result<Vec<(String, String)>, QuantStoneError> {
         let mut pairs = Vec::new();
         if let Some(start) = &self.start {
             pairs.push(("start".to_string(), start.clone()));
@@ -161,10 +190,42 @@ impl ReadOptions {
                 pairs.push((key.to_string(), value.clone()));
             }
         }
+        let reserved = [
+            "format",
+            "start",
+            "end",
+            "time_field",
+            "time_start",
+            "time_end",
+            "columns",
+        ];
+        for key in self.filters.keys().chain(self.filter_sets.keys()) {
+            if reserved.contains(&key.as_str())
+                || (self.filters.contains_key(key) && self.filter_sets.contains_key(key))
+            {
+                return Err(QuantStoneError::InvalidOptions(format!(
+                    "保留或重复筛选字段：{key}"
+                )));
+            }
+        }
         for (key, value) in &self.filters {
             pairs.push((key.clone(), value.clone()));
         }
-        pairs
+        for (key, values) in &self.filter_sets {
+            if values.is_empty() || values.iter().any(String::is_empty) {
+                return Err(QuantStoneError::InvalidOptions(format!(
+                    "多值筛选不能为空：{key}"
+                )));
+            }
+            pairs.extend(values.iter().map(|v| (key.clone(), v.clone())));
+        }
+        if let Some(columns) = &self.columns {
+            if columns.is_empty() || columns.iter().any(String::is_empty) {
+                return Err(QuantStoneError::InvalidOptions("columns不能为空".into()));
+            }
+            pairs.extend(columns.iter().map(|v| ("columns".into(), v.clone())));
+        }
+        Ok(pairs)
     }
 }
 
@@ -208,7 +269,25 @@ impl DownloadOptions {
     }
 
     pub fn filter(mut self, key: impl Into<String>, value: impl Display) -> Self {
-        self.read.filters.insert(key.into(), value.to_string());
+        self.read = self.read.filter(key, value);
+        self
+    }
+
+    pub fn filter_in<I, V>(mut self, key: impl Into<String>, values: I) -> Self
+    where
+        I: IntoIterator<Item = V>,
+        V: Display,
+    {
+        self.read = self.read.filter_in(key, values);
+        self
+    }
+
+    pub fn columns<I, S>(mut self, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.read = self.read.columns(columns);
         self
     }
 
@@ -308,7 +387,7 @@ impl QuantStoneClient {
     /// date range or at least one primary-key filter; the server enforces that
     /// rule and returns a 422 error otherwise.
     pub fn read(&self, dataset_id: &str, options: &ReadOptions) -> Result<Table, QuantStoneError> {
-        let bytes = self.download_bytes(dataset_id, Format::Parquet, &options.query_pairs())?;
+        let bytes = self.download_bytes(dataset_id, Format::Parquet, &options.query_pairs()?)?;
         let builder = ParquetRecordBatchReaderBuilder::try_new(bytes)?;
         let schema = builder.schema().clone();
         let batches: Vec<RecordBatch> = builder.build()?.collect::<Result<_, _>>()?;
@@ -326,7 +405,7 @@ impl QuantStoneClient {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut pairs = options.read.query_pairs();
+        let mut pairs = options.read.query_pairs()?;
         pairs.push(("format".to_string(), options.format.as_str().to_string()));
         let url = self.url(&format!("/datasets/{dataset_id}/download"), &pairs)?;
         let response = self.http.get(url).send()?;

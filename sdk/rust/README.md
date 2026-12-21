@@ -80,3 +80,26 @@ DownloadOptions有同名方法。区间为[start, end)，可省一端；timestam
 ReadOptions直接结构体初始化的调用方需补上新字段或使用`..Default::default()`，推荐builder。
 未发布到crates.io。此版本不修改调用方的回放缓存；read仍加载所选结果，并不承诺全局时间排序。
 服务地址示例为5173，兼容保留旧默认8000，建议显式指定。
+
+## 0.3.0：多证券筛选与字段选择
+
+```rust
+let options = ReadOptions::new()
+    .start("2026-03-23").end("2026-03-23")
+    .filter_in("symbol", ["302132", "000001"])
+    .columns(["symbol", "generated_time", "last_px"])
+    .time_field("generated_time")
+    .time_start("2026-03-23T09:30:00")
+    .time_end("2026-03-23T09:31:00");
+let table = client.read("zhongtai.cn.stock.l2_depth.sz", &options)?;
+```
+
+`DownloadOptions`同样支持`filter_in`和`columns`。单证券原有`filter`继续有效；对同一字段
+调用`filter`/`filter_in`时，后一次替换前一次。同字段IN、跨字段AND，多值只支持精确值。
+省略columns返回全部字段；提供时保持指定顺序，筛选字段不必出现在输出中。
+空证券集合、空columns返回InvalidOptions，不发送可能变成全量读取的请求；未知/重复列由服务端422拒绝。
+
+先升级服务端。path依赖重新编译；git依赖更新至0.3.0所在提交并更新Cargo.lock。
+ReadOptions新增`filter_sets`和`columns`，直接结构体初始化需使用`..Default::default()`；
+原`filters: BTreeMap<String, String>`保持不变。枚举新增InvalidOptions，穷尽匹配需同步调整。
+HTTP重复参数及其他细节与Python SDK一致，未增加本地文件读取，未发布到crates.io。

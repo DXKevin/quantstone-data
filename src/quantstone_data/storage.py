@@ -46,10 +46,11 @@ def read_dataset_rows(
     start: date | None = None,
     end: date | None = None,
     limit: int = 1000,
-    primary_key_filters: dict[str, str] | None = None,
+    primary_key_filters: dict[str, str | list[str]] | None = None,
     time_field: str | None = None,
     time_start: str | None = None,
     time_end: str | None = None,
+    columns: list[str] | None = None,
 ) -> dict:
     dataset = session.get(Dataset, dataset_id)
     if dataset is None:
@@ -59,6 +60,7 @@ def read_dataset_rows(
     schema_version = next(
         item for item in dataset.schemas if item.version == dataset.current_schema_version
     )
+    selected_columns = _selected_columns(schema_version, columns)
     time_filters = _time_filters(schema_version, time_field, time_start, time_end)
     primary_keys = set(schema_version.primary_key_fields)
     filters = primary_key_filters or {}
@@ -66,12 +68,7 @@ def read_dataset_rows(
     unknown_filters = set(filters) - primary_keys
     if unknown_filters:
         raise ValueError(f"只能按主键字段筛选：{', '.join(sorted(primary_keys))}")
-    wildcard_filters = {
-        name: value for name, value in filters.items() if _has_wildcard(value)
-    }
-    exact_filters = {
-        name: value for name, value in filters.items() if not _has_wildcard(value)
-    }
+    exact_filters, wildcard_filters = _split_filters(filters)
 
     query = select(CatalogPartition).where(CatalogPartition.dataset_id == dataset_id)
     if start is not None:
@@ -89,7 +86,7 @@ def read_dataset_rows(
         raise MissingCatalogFilesError(missing_files)
 
     rows: list[dict] = []
-    columns: list[str] = []
+    result_columns: list[str] = selected_columns or []
     files_read = 0
     matched_count = 0
     for path in sorted(by_file):
@@ -111,13 +108,18 @@ def read_dataset_rows(
             if field_name not in schema.names:
                 raise ValueError(f"文件 {path} 缺少主键字段 {field_name}")
             parquet_filters.append(
-                (field_name, "=", _coerce_filter_value(raw_value, schema.field(field_name).type))
+                _key_predicate(field_name, raw_value, schema.field(field_name).type)
             )
         parquet_filters.extend(time_filters)
-        table = pq.read_table(file_path, filters=parquet_filters or None)
+        table = pq.read_table(
+            file_path, filters=parquet_filters or None,
+            columns=_read_columns(selected_columns, wildcard_filters),
+        )
         table = _apply_wildcard_filters(table, wildcard_filters)
+        if selected_columns is not None:
+            table = table.select(selected_columns)
         files_read += 1
-        columns = table.column_names
+        result_columns = table.column_names
         matched_count += table.num_rows
         remaining = limit - len(rows)
         if remaining > 0:
@@ -132,9 +134,58 @@ def read_dataset_rows(
         "matched_count": matched_count if query_mode else None,
         "truncated": bool(query_mode and matched_count > limit),
         "filtered": query_mode,
-        "columns": columns,
+        "columns": result_columns,
         "rows": rows[:limit],
     }
+
+
+def _selected_columns(schema, columns: list[str] | None) -> list[str] | None:
+    if columns is None:
+        return None
+    if not columns or any(not name for name in columns):
+        raise ValueError("columns不能为空")
+    if len(set(columns)) != len(columns):
+        raise ValueError("columns不能包含重复字段")
+    unknown = set(columns) - {field.name for field in schema.fields}
+    if unknown:
+        raise ValueError(f"字段不存在：{', '.join(sorted(unknown))}")
+    return columns
+
+
+def _split_filters(filters):
+    exact, wildcard = {}, {}
+    for name, value in filters.items():
+        if isinstance(value, list):
+            if not value or any(not item for item in value):
+                raise ValueError(f"多值筛选不能为空：{name}")
+            if any(_has_wildcard(item) for item in value):
+                raise ValueError(f"多值筛选只支持精确值，通配符请使用单值筛选：{name}")
+            exact[name] = value
+        elif _has_wildcard(value):
+            wildcard[name] = value
+        else:
+            exact[name] = value
+    return exact, wildcard
+
+
+def _key_predicate(name, value, field_type):
+    try:
+        if isinstance(value, list):
+            values = [_coerce_filter_value(item, field_type) for item in value]
+            pa.array(values, type=field_type)
+            return name, "in", values
+        converted = _coerce_filter_value(value, field_type)
+        pa.scalar(converted, type=field_type)
+        return name, "=", converted
+    except (ValueError, OverflowError, pa.ArrowException) as error:
+        raise ValueError(f"主键筛选值与字段类型不匹配：{name}") from error
+
+
+def _read_columns(selected, wildcard_filters):
+    # 精确/时间/分区谓词由Arrow读取器处理；仅通配符需要额外加载筛选列。
+    if selected is None:
+        return None
+    return list(dict.fromkeys([*selected, *wildcard_filters]))
 
 
 def _time_filters(schema, field, lower, upper):
@@ -221,7 +272,7 @@ def export_dataset_rows(
     session: Session,
     data_root: Path,
     dataset_id: str,
-    primary_key_filters: dict[str, str],
+    primary_key_filters: dict[str, str | list[str]],
     target: Path,
     file_format: str,
     start: date | None = None,
@@ -229,6 +280,7 @@ def export_dataset_rows(
     time_field: str | None = None,
     time_start: str | None = None,
     time_end: str | None = None,
+    columns: list[str] | None = None,
 ) -> dict:
     """把主键筛选出的完整结果写为临时 CSV 或 Parquet 文件。"""
     dataset = session.get(Dataset, dataset_id)
@@ -237,6 +289,7 @@ def export_dataset_rows(
     schema_version = next(
         item for item in dataset.schemas if item.version == dataset.current_schema_version
     )
+    selected_columns = _selected_columns(schema_version, columns)
     time_filters = _time_filters(schema_version, time_field, time_start, time_end)
     primary_keys = set(schema_version.primary_key_fields)
     partition_field = (dataset.storage_policy or {}).get("logical_partition_field")
@@ -247,12 +300,7 @@ def export_dataset_rows(
     unknown_filters = set(primary_key_filters) - primary_keys
     if unknown_filters:
         raise ValueError(f"只能按主键字段筛选：{', '.join(sorted(primary_keys))}")
-    wildcard_filters = {
-        name: value for name, value in primary_key_filters.items() if _has_wildcard(value)
-    }
-    exact_filters = {
-        name: value for name, value in primary_key_filters.items() if not _has_wildcard(value)
-    }
+    exact_filters, wildcard_filters = _split_filters(primary_key_filters)
     if file_format not in {"csv", "parquet"}:
         raise ValueError("下载格式只支持 csv 或 parquet")
 
@@ -298,15 +346,16 @@ def export_dataset_rows(
                 if field_name not in arrow_schema.names:
                     raise ValueError(f"文件 {path} 缺少主键字段 {field_name}")
                 parquet_filters.append(
-                    (
-                        field_name,
-                        "=",
-                        _coerce_filter_value(raw_value, arrow_schema.field(field_name).type),
-                    )
+                    _key_predicate(field_name, raw_value, arrow_schema.field(field_name).type)
                 )
             parquet_filters.extend(time_filters)
-            table = pq.read_table(file_path, filters=parquet_filters or None)
+            table = pq.read_table(
+                file_path, filters=parquet_filters or None,
+                columns=_read_columns(selected_columns, wildcard_filters),
+            )
             table = _apply_wildcard_filters(table, wildcard_filters)
+            if selected_columns is not None:
+                table = table.select(selected_columns)
             files_read += 1
             row_count += table.num_rows
             if file_format == "parquet":

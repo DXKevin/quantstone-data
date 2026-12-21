@@ -98,3 +98,36 @@ def test_sdk_time_range_read_and_download(monkeypatch, tmp_path):
                     time_field='event_time', time_start=93000000, time_end=93100000)
     assert requests[-1]['time_end'] == ['93100000']
     assert requests[-1]['time_field'] == ['event_time']
+
+
+def test_sdk_multi_filters_and_projection(monkeypatch, tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+
+    import pytest
+
+    table = pa.table({'close': [10.0, 12.0]})
+    sink = pa.BufferOutputStream()
+    pq.write_table(table, sink)
+    requests = []
+
+    def open_request(request, timeout):
+        requests.append(parse_qs(urlsplit(request.full_url).query))
+        return Response(sink.getvalue().to_pybytes())
+
+    monkeypatch.setattr('quantstone_sdk.client.urlopen', open_request)
+    client = QuantStoneClient('http://example/api/v1')
+    result = client.read('test', start='2024-01-02', filters={'symbol': ['A', 'C']},
+                         columns=['close'], time_field='event_time', time_start=93000000)
+    assert result.equals(table)
+    assert requests[-1]['symbol'] == ['A', 'C']
+    assert requests[-1]['columns'] == ['close']
+    assert requests[-1]['time_start'] == ['93000000']
+    client.download('test', tmp_path / 'out.parquet', symbol=('A', 'C'),
+                    columns=['close', 'symbol'])
+    assert requests[-1]['columns'] == ['close', 'symbol']
+    assert requests[-1]['symbol'] == ['A', 'C']
+    for invalid in ({'symbol': []}, {'columns': []}, {'columns': 'close'},
+                    {'filters': {'symbol': 'A'}, 'symbol': 'C'},
+                    {'filters': {'format': 'csv'}}, {'symbol': ['A', None]}):
+        with pytest.raises(ValueError):
+            client.read('test', **invalid)

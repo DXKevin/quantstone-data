@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -56,6 +57,8 @@ class QuantStoneClient:
         time_field: str | None = None,
         time_start: datetime | int | str | None = None,
         time_end: datetime | int | str | None = None,
+        columns: Sequence[str] | None = None,
+        filters: Mapping[str, object] | None = None,
         **primary_key_filters: object,
     ) -> pa.Table:
         """按日期、主键及可选的半开时间区间读取数据，保留契约中的 Arrow 类型。"""
@@ -66,6 +69,7 @@ class QuantStoneClient:
                 start=start,
                 end=end,
                 time_field=time_field, time_start=time_start, time_end=time_end,
+                columns=columns, filters=filters,
                 **primary_key_filters,
             )
             return pq.read_table(target.name)
@@ -79,6 +83,8 @@ class QuantStoneClient:
         time_field: str | None = None,
         time_start: datetime | int | str | None = None,
         time_end: datetime | int | str | None = None,
+        columns: Sequence[str] | None = None,
+        filters: Mapping[str, object] | None = None,
         **primary_key_filters: object,
     ):
         return self.read(
@@ -86,6 +92,7 @@ class QuantStoneClient:
             start=start,
             end=end,
             time_field=time_field, time_start=time_start, time_end=time_end,
+            columns=columns, filters=filters,
             **primary_key_filters,
         ).to_pandas()
 
@@ -100,9 +107,27 @@ class QuantStoneClient:
         time_start: datetime | int | str | None = None,
         time_end: datetime | int | str | None = None,
         format: str = "parquet",
+        columns: Sequence[str] | None = None,
+        filters: Mapping[str, object] | None = None,
         **primary_key_filters: object,
     ) -> Path:
-        parameters: dict[str, object] = {"format": format, **primary_key_filters}
+        supplied = dict(filters or {})
+        if supplied.keys() & primary_key_filters.keys():
+            raise ValueError("filters与关键字筛选不能重复指定同一字段")
+        supplied.update(primary_key_filters)
+        reserved = {"format", "start", "end", "time_field", "time_start", "time_end", "columns"}
+        if supplied.keys() & reserved:
+            raise ValueError("filters不能使用API保留参数名")
+        for key, value in supplied.items():
+            if isinstance(value, (list, tuple)) and (
+                not value or any(item is None or str(item) == "" for item in value)
+            ):
+                raise ValueError(f"多值筛选不能为空：{key}")
+        parameters: dict[str, object] = {"format": format, **supplied}
+        if columns is not None:
+            if isinstance(columns, str) or not columns or any(not name for name in columns):
+                raise ValueError("columns必须是非空字段列表")
+            parameters["columns"] = list(columns)
         if start is not None:
             parameters["start"] = start.isoformat() if isinstance(start, date) else start
         if end is not None:
@@ -135,8 +160,11 @@ class QuantStoneClient:
 
     def _url(self, path: str, parameters: dict[str, object] | None = None) -> str:
         url = self.base_url + path
-        values = {key: str(value) for key, value in (parameters or {}).items() if value is not None}
-        return f"{url}?{urlencode(values)}" if values else url
+        values = {
+            key: [str(item) for item in value] if isinstance(value, (list, tuple)) else str(value)
+            for key, value in (parameters or {}).items() if value is not None
+        }
+        return f"{url}?{urlencode(values, doseq=True)}" if values else url
 
     @staticmethod
     def _error(error: Exception) -> QuantStoneError:

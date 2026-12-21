@@ -51,3 +51,32 @@ table = qs.read(
 在项目根目录更新：`python -m pip install --upgrade ./sdk/python`。
 其他项目使用的解释器/虚拟环境也需分别安装；此版本未发布到PyPI。服务地址请显式传入，
 例如`http://服务器IP:5173/api/v1`（旧默认8000保持不变）。
+
+## 0.3.0：多证券筛选与字段选择
+
+```python
+table = qs.read(
+    "zhongtai.cn.stock.l2_depth.sz",
+    start="2026-03-23", end="2026-03-23",
+    filters={"symbol": ["302132", "000001"]},
+    columns=["symbol", "generated_time", "last_px"],
+    time_field="generated_time",
+    time_start="2026-03-23T09:30:00",
+    time_end="2026-03-23T09:31:00",
+)
+```
+
+- `read`、`read_pandas`、`download`均支持；也可以直接传`symbol=["302132", "000001"]`。
+  现有`symbol="302132"`调用不变。实际字段和代码格式以`describe()`的契约为准。
+- 同一主键字段的列表按IN（任一值匹配），多个字段之间AND；仍只支持主键筛选。
+  列表只能包含精确值；字符串通配符继续使用单值参数，例如`symbol="00000?"`。
+- `columns`省略返回所有列；提供时按列表顺序返回，允许不包含主键、分区及时间筛选字段。
+  空列表、重复列、未知列会报错，不会悄悄退回全表；证券空列表也会报错。
+- `filters`字典与同名关键字筛选不能同时使用。新增`columns`、`filters`为SDK保留参数名。
+- HTTP接口通过重复查询参数传递，例如`symbol=302132&symbol=000001&columns=symbol&columns=last_px`；
+  不使用逗号分隔，也不把Python列表转成字符串。`/rows`及`/download`语义一致，CSV同样支持。
+- 服务端将IN谓词和列投影传给Parquet读取器；通配符会额外读取筛选列，处理后只返回所选列。
+  减少网络传输和解码量，实际磁盘I/O收益仍取决于行组统计和排序；不是全日结果在客户端裁剪。
+
+先升级服务端，再在调用项目自己的Python环境安装`./sdk/python`或0.3.0 wheel。
+本轮不增加直接本地文件读取，也不改变存储格式或回放缓存。

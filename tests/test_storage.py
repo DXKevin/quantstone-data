@@ -454,8 +454,9 @@ def test_intraday_range_pushdown_rows_and_download(tmp_path, monkeypatch):
             return original(*args, **kwargs)
 
         monkeypatch.setattr(pq, 'read_table', tracked)
-        params = {'start': '2024-01-02', 'end': '2024-01-02', 'symbol': 'A',
-                  'time_field': 'generated_time', 'time_start': '2024-01-02T09:30:00',
+        params = {'start': '2024-01-02', 'end': '2024-01-02', 'symbol': ['A', 'B'],
+                  'columns': ['event_time'], 'time_field': 'generated_time',
+                  'time_start': '2024-01-02T09:30:00',
                   'time_end': '2024-01-02T09:32:00'}
         url = f'/api/v1/datasets/{DATASET_ID}'
         response = client.get(url + '/rows', params=params)
@@ -489,4 +490,77 @@ def test_intraday_range_pushdown_rows_and_download(tmp_path, monkeypatch):
         ):
             for endpoint in ('/rows', '/download'):
                 response = client.get(url + endpoint, params={**params, **override})
+                assert response.status_code == 422, response.text
+
+
+def test_multi_key_projection_pushdown_and_exports(tmp_path, monkeypatch):
+    """Annual files must still respect Catalog dates even when keys are not projected."""
+    with create_client(tmp_path) as client:
+        create_dataset(client)
+        write_partition(client, '2024-01-02', ['A', 'B', 'C'])
+        with client.app.state.session_factory() as session:
+            part = session.scalar(select(CatalogPartition))
+            path = client.app.state.data_root / part.file_path
+        table = pq.read_table(path)
+        extra = table.set_column(0, 'trade_date', pa.array([date(2024, 1, 3)] * 3))
+        pq.write_table(pa.concat_tables([table, extra]), path, row_group_size=1)
+        original = pq.read_table
+        reads = []
+
+        def tracked(*args, **kwargs):
+            reads.append(kwargs)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(pq, 'read_table', tracked)
+        params = {'start': '2024-01-02', 'end': '2024-01-02',
+                  'symbol': ['A', 'C', 'A'], 'columns': ['close'], 'limit': 1}
+        url = f'/api/v1/datasets/{DATASET_ID}'
+        response = client.get(url + '/rows', params=params)
+        assert response.status_code == 200, response.text
+        assert response.json()['columns'] == ['close']
+        assert response.json()['rows'] == [{'close': 10.0}]
+        assert response.json()['matched_count'] == 2
+        assert response.json()['truncated'] is True
+        assert reads[-1]['columns'] == ['close']
+        assert ('symbol', 'in', ['A', 'C', 'A']) in reads[-1]['filters']
+        params.pop('limit')
+        for fmt in ('parquet', 'csv'):
+            response = client.get(url + '/download', params={**params, 'format': fmt})
+            assert response.status_code == 200, response.text
+            assert reads[-1]['columns'] == ['close']
+            assert response.headers['X-Row-Count'] == '2'
+            reader = original if fmt == 'parquet' else pacsv.read_csv
+            result = reader(pa.BufferReader(response.content))
+            assert result.to_pylist() == [{'close': 10.0}, {'close': 12.0}]
+            if fmt == 'parquet':
+                assert result.schema == table.select(['close']).schema
+        # 两个主键字段各自IN，字段之间AND，列顺序按请求。
+        response = client.get(url + '/download', params={
+            **params, 'trade_date': ['2024-01-02', '2024-01-04'],
+            'columns': ['close', 'symbol']})
+        assert response.status_code == 200, response.text
+        assert original(pa.BufferReader(response.content)).column_names == ['close', 'symbol']
+        # 精确列表无匹配时仍保留选定字段及其类型。
+        response = client.get(url + '/download', params={**params, 'symbol': ['X', 'Y']})
+        result = original(pa.BufferReader(response.content))
+        assert result.num_rows == 0
+        assert result.schema == table.select(['close']).schema
+        # 通配符仍可用：额外读入symbol过滤，最终只返回close。
+        response = client.get(url + '/download', params={**params, 'symbol': 'A*'})
+        assert reads[-1]['columns'] == ['close', 'symbol']
+        assert original(pa.BufferReader(response.content)).to_pylist() == [{'close': 10.0}]
+
+
+def test_projection_and_multi_filter_validation(tmp_path):
+    with create_client(tmp_path) as client:
+        create_dataset(client)
+        write_partition(client, '2024-01-02', ['A'])
+        for endpoint in ('rows', 'download'):
+            for invalid in (
+                {'columns': ''}, {'columns': ['close', 'close']}, {'columns': 'unknown'},
+                {'symbol': ['A', '']}, {'symbol': ['A*', 'B']},
+                {'trade_date': ['2024-01-02', 'invalid']}, {'close': ['10', '11']},
+            ):
+                response = client.get(f'/api/v1/datasets/{DATASET_ID}/{endpoint}',
+                                      params={'start': '2024-01-02', **invalid})
                 assert response.status_code == 422, response.text

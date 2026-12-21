@@ -4,7 +4,7 @@ use arrow::array::{Date32Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use httpmock::prelude::*;
 use parquet::arrow::ArrowWriter;
-use quantstone_sdk::{DownloadOptions, Format, QuantStoneClient, ReadOptions};
+use quantstone_sdk::{DownloadOptions, Format, QuantStoneClient, QuantStoneError, ReadOptions};
 
 fn parquet_fixture() -> Vec<u8> {
     let schema = Arc::new(Schema::new(vec![
@@ -189,4 +189,52 @@ fn intraday_bounds_reach_server_for_read_and_download() {
     )
     .unwrap();
     mock.assert_calls(2);
+}
+
+#[test]
+fn multi_security_projection_read_and_download() {
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/api/v1/datasets/demo/download")
+            .query_param("symbol", "A")
+            .query_param("symbol", "C")
+            .query_param("columns", "symbol")
+            .query_param("columns", "trade_date")
+            .query_param("start", "2024-01-02")
+            .query_param("time_start", "93000000");
+        then.status(200).body(parquet_fixture());
+    });
+    let client = client(&server);
+    let options = ReadOptions::new()
+        .start("2024-01-02")
+        .filter_in("symbol", ["A", "C"])
+        .columns(["symbol", "trade_date"])
+        .time_start(93000000);
+    client.read("demo", &options).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    client
+        .download(
+            "demo",
+            tmp.path().join("out.parquet"),
+            &DownloadOptions::new()
+                .start("2024-01-02")
+                .filter_in("symbol", ["A", "C"])
+                .columns(["symbol", "trade_date"])
+                .time_start(93000000),
+        )
+        .unwrap();
+    mock.assert_calls(2);
+    for invalid in [
+        ReadOptions::new().filter_in("symbol", Vec::<String>::new()),
+        ReadOptions::new().columns(Vec::<String>::new()),
+    ] {
+        assert!(matches!(
+            client.read("demo", &invalid),
+            Err(QuantStoneError::InvalidOptions(_))
+        ));
+    }
+    // 同一字段后一次builder调用替换先前值，避免隐藏的交集/并集。
+    let changed = options.filter("symbol", "B");
+    assert!(!changed.filter_sets.contains_key("symbol"));
 }

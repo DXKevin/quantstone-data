@@ -20,15 +20,24 @@ router = APIRouter(prefix="/datasets", tags=["storage"])
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
-def _query_filters(request: Request, primary_keys: list[str], reserved: set[str]) -> dict[str, str]:
-    supplied = {
-        key: value
-        for key, value in request.query_params.items()
-        if key not in reserved and value != ""
-    }
+def _query_filters(
+    request: Request, primary_keys: list[str], reserved: set[str]
+) -> dict[str, str | list[str]]:
+    supplied = {}
+    for key in request.query_params:
+        if key in reserved:
+            continue
+        values = request.query_params.getlist(key)
+        if len(values) == 1 and values[0] == "":
+            continue  # 兼容预览表单的空输入。
+        supplied[key] = values if len(values) > 1 else values[0]
     if set(supplied) - set(primary_keys):
         raise ValueError(f"只能按主键字段筛选：{', '.join(primary_keys)}")
     return supplied
+
+
+def _query_columns(request: Request) -> list[str] | None:
+    return request.query_params.getlist("columns") if "columns" in request.query_params else None
 
 
 @router.get("/{dataset_id}/rows")
@@ -53,7 +62,7 @@ def read_rows(
         supplied = _query_filters(
             request,
             schema.primary_key_fields,
-            {"start", "end", "limit", "time_field", "time_start", "time_end"},
+            {"start", "end", "limit", "time_field", "time_start", "time_end", "columns"},
         )
         # 无筛选只是预览；提供任意主键条件才进入查询模式。
         query_mode = (bool(supplied) or start is not None or end is not None
@@ -66,6 +75,7 @@ def read_rows(
             start=start,
             end=end,
             time_field=time_field, time_start=time_start, time_end=time_end,
+            columns=_query_columns(request),
             limit=effective_limit,
             primary_key_filters=supplied,
         )
@@ -103,7 +113,7 @@ def download_rows(
         )
         supplied = _query_filters(
             request, schema.primary_key_fields,
-            {"format", "start", "end", "time_field", "time_start", "time_end"}
+            {"format", "start", "end", "time_field", "time_start", "time_end", "columns"}
         )
         suffix = "csv" if format == "csv" else "parquet"
         target = (
@@ -122,6 +132,7 @@ def download_rows(
             start=start,
             end=end,
             time_field=time_field, time_start=time_start, time_end=time_end,
+            columns=_query_columns(request),
         )
     except KeyError as error:
         raise HTTPException(status_code=404, detail="dataset not found") from error
