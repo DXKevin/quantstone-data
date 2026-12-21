@@ -6,7 +6,10 @@
 - Parquet读取直接使用IN谓词与columns，分区/时间/精确筛选字段不必返回；通配符额外读取自身筛选列后移除。空/重复/未知列、多值空项及非法类型拒绝，零匹配保留投影Schema。
 - Python SDK新增filters字典、columns，原主键关键字可传列表；Rust新增filter_in/columns，保留原filters字段。版本均0.3.0，必须先升级服务端。两端空集合本地拒绝；Rust直接结构体初始化及穷尽错误枚举需适配新增字段/InvalidOptions。
 - 完整Python测试418项通过，Rust7项通过，ruff、clippy、diff检查通过；新增测试覆盖年度文件日期裁剪、多证券/时间交集、未投影筛选列、返回顺序、CSV/Parquet、空结果及下推参数。首次CSV测试错误地要求自动推断类型与Parquet相同，已改为比较CSV值并独立检查Parquet类型后全量通过。
-- 下一步：构建wheel、推送并快进正式项目，确认后台空闲后重启，再以真实盘口数据验证结果和传输量；本条尚不代表正式服务已升级。无前端改动，不涉及直接本地读取或调用项目回放缓存。
+- f08dd94已推送并快进正式项目，后台collection/import/maintenance均无活动任务时重启，health正常；正式.venv已安装0.3.0 wheel，位于正式var/dist/quantstone_sdk-0.3.0-py3-none-any.whl。隔离构建成功（首次无隔离构建缺hatchling，后用pip标准隔离构建解决）。
+- 正式SDK/HTTP实测20260323 09:30–09:31 generated_time：全市场102列57545行7863534字节；302132/000001两证券102列40行45475字节；两证券symbol/generated_time/last_px三列40行1410字节。与全市场独立Arrow筛选和投影逐值/类型一致，read/download均通过。
+- 顺序实测下载11.934/0.073/0.016秒，解码0.094/0.002/0.001秒；未清缓存，不能当作冷启动或通用倍数保证。证据在工作区var/tmp/sdk-projection及正式项目var/maintenance/sdk-projection-20261221（脚本/摘要/测试日志，不含样本Parquet）。
+- 下一步：调用项目在自己的Python环境安装wheel，Rust path依赖重编译/git依赖更新至包含0.3.0的提交，再传filter_in/columns。未发布PyPI或crates.io。无前端改动，不涉及直接本地读取或调用项目回放缓存。
 
 ## 2026-12-21 历史盘口缺口与压缩包核验
 
