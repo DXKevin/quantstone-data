@@ -1,5 +1,19 @@
 # Agent 工作交接
 
+## 2026-12-23 Wind盘口独立历史转换（已启动，先转换后集中审核）
+
+- 用户授权仅回补盘口，四类为股票/ETF×沪深；逐笔不重做。要求全部转换集中暂存，后续单独集中审核入库，开发/重启Web不应中断转换。
+- 新增 `converters.wind_depth_history` 的 prepare/convert/import 三阶段及 `wind_depth` 四类目录扫描器，复用既有盘口转换/全行审核/发布。prepare只读API冻结日历、契约和Catalog缺口；convert不访问Web/SQLite；只有显式import才集中审核、全部清单通过后依次发布。不是全历史跨文件原子事务。
+- 正式计划范围20260324–20261222，184个缺口交易日、734个盘口分区（股票各183、ETF各184）；正式已有股票20260324/20261222与ETF20261222跳过。每日22:10六路计划不变。
+- 工作根 `/home/hhd_data/quantstone-data/imports/wind_depth_history_20261223`：plan.json冻结计划，baseline.json原Catalog，outputs/<group>/YYYYMMDD/成品，receipts/逐日摘要凭据，state.json/events.jsonl进度，runner.log日志，runtime.json固定代码摘要。暂存不等于已入库，转换界面暂无单独任务，集中审核时才创建任务。
+- NVMe临时根 `/home/quantadmin/project/quantstone-data/var/cache/wind_depth_history_20261223`，本批次缓存独立于在线wind_l2_joint。按日串行，下载使用原多连接配置；成品/凭据fsync后清理本批次下载包和CSV，远端分享/转存不删。完成日重跑校验SHA并跳过；未提交成品归档interrupted后重转；失败保留缓存继续其他日期，空间不足安全暂停。成品盘保留200GiB、NVMe保留100GiB。
+- 固定运行包 `/home/quantadmin/project/quantstone-data/var/runtimes/wind_depth_history_20261223`，完整复制src和Python虚拟环境，并修正CLI shebang，launch.py显式加载固定src；独立0600 credentials.json仅Wind配置。不得修改/删除运行包或复制凭证入Git。runtime.json记录基线提交edd3b9b及实际源文件SHA（包括本轮新增代码），不是仅靠基线提交标识版本。
+- 后台 `quantstone-wind-depth-history.service`，Invocation `a563e6ffc3084ee0bc8b6512c26e8e2d`，MainPID2947260，Nice=10。07:26 UTC启动；当前已进入20260325下载。进程独立于Web/聊天，非开机自启。需暂停可创建工作根STOP，等当前日期收尾；移除STOP后用固定包 `.venv/bin/python launch.py` 在独立systemd用户unit续跑，同批次文件锁防止双跑。
+- 首日20260324 ETF转换被原始数值超int64阻断：563000.SZ（实际沪市ETF）的成交量/成交额各3条超限，首个source_row_no=63、09:30:00，原值18446744073709481916/18446744073709481219。未截断、未解释为负数、未改契约；该日两路ETF均无完成凭据，完整原包/CSV保留。诊断见工作根diagnostics/2026-03-24.json。已解除临时STOP，其余日期继续；最终须处理该日或明确保留缺口，不得宣称全量完成。
+- 确认在线collection/import/maintenance无活动任务、计划距触发超过5分钟，备份var/backups/wind-depth-history-20261223.db后重启单worker Web。健康及四类扫描入口已验证；重启前后转换Invocation和PID完全不变。没有创建正式目录导入任务，正式盘口/逐笔未改。
+- 完整pytest491项通过（26.81秒，1条既有弃用提示），ruff通过；新增8项测试覆盖缺口规划、只盘口、Web无依赖、断点/摘要/STOP/空间保护、失败不提交、未全部转换不导入、先全部审核后发布、四类真实测试文件扫描/移动/Catalog链路。无前端修改，无需构建。
+- 下一步：持续看state/events/receipts，检查日期失败和空间。全部184日转换成功后才执行集中审核；先核对来源异常，不自动放宽规则。审核阶段用项目CLI `import --work-root <上述工作根>`，此阶段依赖Web，须避开服务重启。源码实现及中文说明随本轮提交推送main，运行包不随Git更新。
+
 ## 2026-12-23 TuShare 分红送股全链路（已部署并启用每日更新）
 
 - 用户要求完成分红送股全链路，Wind 历史回补暂不启动；现有 Wind 六路每日计划不变。
