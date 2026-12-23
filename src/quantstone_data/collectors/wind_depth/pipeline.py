@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import date
@@ -34,7 +35,7 @@ def _check_cancel(context):
         raise CollectionCancelled("Wind L2 联合采集已取消")
 
 
-def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
+def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -> pa.Table:
     with path.open(encoding="gbk", newline="") as handle:
         header = next(csv.reader(handle), [])
     if header not in (SOURCE_NAMES, [*SOURCE_NAMES, ""]):
@@ -59,7 +60,35 @@ def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
         if field["data_type"] == "date":
             value = pc.cast(pc.strptime(value, format="%Y%m%d", unit="s"), pa.date32())
         else:
-            value = pc.cast(value, SCHEMA.field(field["name"]).type, safe=True)
+            try:
+                value = pc.cast(value, SCHEMA.field(field["name"]).type, safe=True)
+            except pa.ArrowInvalid:
+                if not field['nullable'] or field['data_type'] != 'int64':
+                    raise
+                # 仅整数越界置空；小数、乱码等格式错误继续阻断，不能泛化吞掉解析错误。
+                cleaned = []
+                anomalies = []
+                for row_no, original in enumerate(value.to_pylist(), 1):
+                    if original is None:
+                        cleaned.append(None)
+                        continue
+                    if not re.fullmatch(r'[+-]?[0-9]+', original):
+                        raise
+                    number = int(original)
+                    if -(2**63) <= number < 2**63:
+                        cleaned.append(number)
+                    else:
+                        cleaned.append(None)
+                        anomalies.append({
+                            'trade_date': expected.isoformat(), 'source_symbol': symbol,
+                            'source_row_no': row_no, 'field': field['name'],
+                            'source_field': field['source_name'], 'raw_value': original,
+                            'reason': 'int64_overflow', 'action': 'set_null',
+                        })
+                value = pa.array(cleaned, pa.int64())
+                if anomaly_sink:
+                    for anomaly in anomalies:
+                        anomaly_sink(anomaly)
         arrays.append(value)
     arrays.append(pa.array(range(1, raw.num_rows + 1), type=pa.int64()))
     table = pa.Table.from_arrays(arrays, schema=SCHEMA)
@@ -85,13 +114,21 @@ def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
     return table.sort_by([("event_time", "ascending"), ("source_row_no", "ascending")])
 
 
-def convert_day(source: Path, targets: dict[str, Path], expected: date, *, context=None) -> dict:
+def convert_day(
+    source: Path, targets: dict[str, Path], expected: date, *, context=None,
+    diagnostics_path: Path | None = None,
+) -> dict:
     """每次只读一只证券，保留来源行号及所有同时间记录，按64K行写出。"""
     writers = {}
     pending = {market: [] for market in targets}
     pending_rows = dict.fromkeys(targets, 0)
     counts = {market: {"rows": 0, "symbols": 0} for market in targets}
     temporaries = {m: p.with_suffix(".parquet.tmp") for m, p in targets.items()}
+    diagnostics_path = diagnostics_path or next(iter(targets.values())).parent / 'anomalies.jsonl'
+    diagnostics_path.parent.mkdir(parents=True, exist_ok=True)
+    diagnostics = diagnostics_path.open('w', encoding='utf-8')
+    def record(anomaly):
+        diagnostics.write(json.dumps(anomaly, ensure_ascii=False) + '\n')
     try:
         for market, p in temporaries.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +139,9 @@ def convert_day(source: Path, targets: dict[str, Path], expected: date, *, conte
                 continue
             if context:
                 _check_cancel(context)
-            table = _read_stock(directory / "行情.csv", expected, directory.name)
+            table = _read_stock(
+                directory / "行情.csv", expected, directory.name, anomaly_sink=record,
+            )
             pending[market].append(table)
             pending_rows[market] += table.num_rows
             counts[market]["rows"] += table.num_rows
@@ -128,6 +167,12 @@ def convert_day(source: Path, targets: dict[str, Path], expected: date, *, conte
         for p in temporaries.values():
             p.unlink(missing_ok=True)
         raise
+    finally:
+        try:
+            diagnostics.flush()
+            os.fsync(diagnostics.fileno())
+        finally:
+            diagnostics.close()
 
 
 def _quote_manifest(

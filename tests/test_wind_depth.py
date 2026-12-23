@@ -85,7 +85,7 @@ def test_convert_and_review_both_markets_preserves_duplicate_times(tmp_path):
         {"时间": "-1"},
         {"时间": "240000000"},
         {"申买量1": "1.5"},
-        {"成交价": "9223372036854775808"},
+        {"时间": "9223372036854775808"},
         {"": "unexpected"},
     ],
 )
@@ -446,3 +446,37 @@ def test_new_2026_etf_prefixes(tmp_path, source_symbol, symbol, group):
     assert row["source_symbol"] == source_symbol
     schema = SimpleNamespace(fields=[SimpleNamespace(**f) for f in fields_for(group)])
     assert review_depth(ReviewContext(target, schema, DAY), group).passed
+
+
+def test_integer_overflow_becomes_null_with_trace_and_passes_review(tmp_path):
+    import json
+    source = tmp_path / 'source'
+    write_csv(source, '000001.SZ', [
+        {'成交量': str(2**64 - 69700), '成交额': str(-(2**63)-1), '时间': '93003000'},
+        {'成交量': str(2**63-1), '成交额': str(-(2**63))},
+        {'成交量': '', '成交额': '0'},
+    ])
+    target = tmp_path / 'out/sz.parquet'
+    diagnostic = tmp_path / 'trace.jsonl'
+    result = pipeline.convert_day(source, {'sz': target}, DAY, diagnostics_path=diagnostic)
+    table = pq.read_table(target)
+    assert result['sz']['rows'] == 3
+    assert table['source_row_no'].to_pylist() == [2, 3, 1]
+    assert table['volume'].to_pylist() == [2**63-1, None, None]
+    assert table['amount'].to_pylist() == [-(2**63), 0, None]
+    assert table['last_price'].to_pylist() == [123400]*3
+    assert review_depth(context(target), 'sz').passed
+    records = [json.loads(line) for line in diagnostic.read_text().splitlines()]
+    assert len(records) == 2
+    assert {r['field'] for r in records} == {'volume', 'amount'}
+    assert all(r['source_row_no'] == 1 and r['source_symbol'] == '000001.SZ' for r in records)
+    assert records[0]['raw_value'] == str(2**64-69700)
+
+
+def test_overflow_does_not_hide_malformed_value(tmp_path):
+    source = tmp_path / 'source'
+    write_csv(source, '000001.SZ', [{'成交量': str(2**64)}, {'成交量': 'bad'}])
+    target = tmp_path / 'out.parquet'
+    with pytest.raises(pa.ArrowInvalid):
+        pipeline.convert_day(source, {'sz': target}, DAY)
+    assert not target.exists()

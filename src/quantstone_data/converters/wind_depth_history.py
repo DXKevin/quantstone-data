@@ -135,6 +135,11 @@ def verify_receipt(root, plan, day, only_group=None):
     receipt = json.loads(receipt_path.read_text())
     if receipt['day'] != day or set(receipt['files']) != set(plan['dates'][day]):
         raise ValueError('转换完成凭据与计划不匹配')
+    if 'anomalies' in receipt:
+        info = receipt['anomalies']
+        path = root / info['path']
+        if not path.is_file() or digest(path) != info['sha256']:
+            raise ValueError(f'异常追溯记录缺失或变化：{day}')
     for group, info in receipt['files'].items():
         if only_group is not None and group != only_group:
             continue
@@ -164,7 +169,8 @@ def convert_one(root, plan, day):
         partial.rename(retained)
     targets = {g: partial / f'l2_depth_{g}.parquet' for g in groups}
     event(root, 'converting', current_date=day, total_dates=len(plan['dates']))
-    counts = convert_day(source, targets, expected)
+    diagnostics = root / 'diagnostics' / f'{day}-overflow.jsonl'
+    counts = convert_day(source, targets, expected, diagnostics_path=diagnostics)
     files = {}
     for group, path in targets.items():
         with pq.ParquetFile(path) as parquet:
@@ -184,9 +190,14 @@ def convert_one(root, plan, day):
             dest.rename(retained)
         path.rename(dest)
         sync_dir(dest.parent)
+    with diagnostics.open(encoding='utf-8') as stream:
+        anomaly_count = sum(1 for _ in stream)
     save_json(root / 'receipts' / f'{day}.json', {
         'day': day, 'files': files, 'quote_prefix_counts': inventory,
         'archive_bytes': archive.stat().st_size,
+        'anomalies': {'path': str(diagnostics.relative_to(root)),
+                      'sha256': digest(diagnostics),
+                      'count': anomaly_count},
     })
     # 完成凭据持久化之后才清理本批次下载缓存；源分享/远端转存不删除。
     shutil.rmtree(source)

@@ -116,6 +116,9 @@ def test_wind_joint_collection_produces_both_outputs(tmp_path: Path, monkeypatch
     monkeypatch.setattr(depth, "extract_quotes", lambda *_args, **kwargs: extracted)
 
     def fake_depth(source, targets, expected, **kwargs):
+        diagnostic = kwargs['diagnostics_path']
+        diagnostic.parent.mkdir(parents=True, exist_ok=True)
+        diagnostic.write_text('')
         for group, target in targets.items():
             target.parent.mkdir(parents=True, exist_ok=True)
             pq.write_table(schema_for(group).empty_table(), target)

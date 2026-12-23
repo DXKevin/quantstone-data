@@ -38,7 +38,13 @@ def collect_joint(context, parameters, _fields):
             trade_date=expected.isoformat(), quote_prefix_counts=inventory,
         )
         targets = {m: context.staging_dir / f"l2_depth_{m}.parquet" for m in ALL_DATASET_IDS}
-        counts = depth.convert_day(source, targets, expected, context=context)
+        diagnostics = (context.data_root / 'logs' / 'wind_depth_anomalies'
+                       / str(context.run_id) / f'{expected:%Y%m%d}.jsonl')
+        counts = depth.convert_day(
+            source, targets, expected, context=context, diagnostics_path=diagnostics,
+        )
+        with diagnostics.open(encoding='utf-8') as stream:
+            anomaly_count = sum(1 for _ in stream)
         for group, target in targets.items():
             dataset_id = ALL_DATASET_IDS[group]
             outputs[dataset_id] = [DatasetArtifact(
@@ -58,4 +64,6 @@ def collect_joint(context, parameters, _fields):
     return CollectionResult(outputs, provenance={
         "source": "wind_baidu_joint", "archive": archive.name, "depth": counts,
         "quote_prefix_counts": inventory,
+        "anomalies_path": str(diagnostics),
+        "anomalies_count": anomaly_count,
     })

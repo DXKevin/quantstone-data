@@ -64,7 +64,7 @@ def test_stop_and_space_never_convert(tmp_path, monkeypatch):
 def test_failure_preserves_cache_and_does_not_mark_completed(tmp_path, monkeypatch):
     root, plan = plan_for(tmp_path)
     source = mock_source(monkeypatch, tmp_path)
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise ValueError('private upstream payload must not appear in state')
     monkeypatch.setattr(h, 'convert_day', fail)
     h.convert_all(root, plan, 0, 0)
@@ -199,3 +199,19 @@ def test_all_reviews_finish_before_any_publish(tmp_path, monkeypatch):
     h.import_all(root, plan, api)
     assert api.published == set(ALL_DATASET_IDS)
     assert json.loads((root / 'state.json').read_text())['status'] == 'published'
+
+
+def test_overflow_trace_survives_cache_cleanup_and_is_verified(tmp_path, monkeypatch):
+    root, plan = plan_for(tmp_path)
+    source = mock_source(monkeypatch, tmp_path)
+    write_csv(source, '510300.SZ', [{'成交量': str(2**64-1)}])
+    h.convert_all(root, plan, 0, 0)
+    assert not source.exists()
+    assert h.verify_receipt(root, plan, DAY)
+    receipt = json.loads((root / 'receipts' / f'{DAY}.json').read_text())
+    assert receipt['anomalies']['count'] == 1
+    trace = root / receipt['anomalies']['path']
+    assert json.loads(trace.read_text())['raw_value'] == str(2**64-1)
+    trace.unlink()
+    with pytest.raises(ValueError, match='追溯'):
+        h.verify_receipt(root, plan, DAY)
