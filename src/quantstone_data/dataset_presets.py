@@ -4,8 +4,8 @@ from importlib.resources import files
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .collectors.wind_depth.schema import DATASET_IDS as WIND_DEPTH_IDS
-from .collectors.wind_depth.schema import FIELDS as WIND_DEPTH_FIELDS
+from .collectors.wind_depth.schema import ALL_DATASET_IDS as WIND_DEPTH_IDS
+from .collectors.wind_depth.schema import fields_for as wind_depth_fields
 from .schemas import DatasetCreate
 
 router = APIRouter(prefix="/dataset-presets", tags=["dataset-presets"])
@@ -1909,18 +1909,20 @@ DATASET_PRESETS = (
 DATASET_PRESETS += tuple(
     DatasetPreset(
         key=f"wind_l2_depth_{market}",
-        category="Wind · A股 L2",
+        category="Wind · 股票/ETF L2",
         contract=DatasetCreate(
-            id=dataset_id, provider="tb_xxlpd", region="cn", instrument="stock",
-            dataset_name="l2_depth", market=market,
-            display_name=f"Wind A股十档盘口（{'沪市' if market == 'sh' else '深市'}）",
+            id=dataset_id, provider="tb_xxlpd", region="cn",
+            instrument="etf" if market.startswith("etf_") else "stock",
+            dataset_name="l2_depth", market=market[-2:],
+            display_name=(f"Wind {'ETF' if market.startswith('etf_') else 'A股'}十档盘口"
+                          f"（{'沪市' if market.endswith('sh') else '深市'}）"),
             description="Wind 行情CSV原生字段，保留盘前、竞价和同时间记录；价格为0.0001元整数。",
             update_frequency="daily", time_granularity="second_3", is_historical=False,
             primary_key=["trade_date", "symbol", "source_row_no"], time_field="event_time",
-            fields=WIND_DEPTH_FIELDS,
+            fields=wind_depth_fields(market),
             collection_bindings=[
-                {"purpose": purpose, "collector_key": "l2_depth_baidu",
-                 "operation": f"wind_depth_{purpose}"}
+                {"purpose": purpose, "collector_key": "l2_sz_baidu",
+                 "operation": f"wind_l2_{purpose}"}
                 for purpose in ("initial", "incremental", "repair")
             ],
             storage_policy={

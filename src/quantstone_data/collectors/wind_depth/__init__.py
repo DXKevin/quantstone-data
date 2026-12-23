@@ -1,11 +1,11 @@
 from ...collector_types import CollectorDefinition, CollectorOperation, CollectorParameter
+from ..wind_l2_joint import DATASET_IDS
 from .pipeline import collect_depth
-from .schema import DATASET_IDS
 
 COLLECTOR = CollectorDefinition(
     key="l2_depth_baidu",
-    name="Wind 沪深股票盘口（百度网盘）",
-    description="每日日包只解压行情CSV，联合输出沪深股票十档盘口，保留供应商原始值。",
+    name="Wind L2 联合采集（旧盘口绑定兼容入口）",
+    description="兼容已启用盘口契约；与主入口执行同一个六数据集联合任务。",
     operations={
         f"wind_depth_{purpose}": CollectorOperation(
             key=f"wind_depth_{purpose}",
@@ -18,7 +18,7 @@ COLLECTOR = CollectorDefinition(
             )
             if purpose != "incremental"
             else (CollectorParameter("end_date", "date", False, "截止日期，默认当天"),),
-            datasets=tuple(DATASET_IDS.values()),
+            datasets=DATASET_IDS,
             function=collect_depth,
         )
         for purpose, label in [

@@ -18,16 +18,20 @@ from ...collection_protocol import (
     CollectionCancelled,
     CollectionContext,
     CollectionResult,
-    DatasetArtifact,
 )
-from ..wind_l2_sz.baidu import ensure_archive
-from ..wind_l2_sz.pipeline import _PIPELINE_LOCK
-from .schema import DATASET_IDS, SCHEMA, SOURCE_FIELDS, SOURCE_NAMES, stock_market
+from .schema import (
+    SCHEMA,
+    SOURCE_FIELDS,
+    SOURCE_NAMES,
+    canonical_symbol,
+    depth_group,
+    schema_for,
+)
 
 
 def _check_cancel(context):
     if context.cancel_requested and context.cancel_requested():
-        raise CollectionCancelled("Wind 盘口采集已取消")
+        raise CollectionCancelled("Wind L2 联合采集已取消")
 
 
 def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
@@ -44,7 +48,7 @@ def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
         ),
     )
     if not raw.num_rows:
-        raise ValueError(f"Wind 股票行情为空：{symbol}")
+        raise ValueError(f"Wind 行情为空：{symbol}")
     if "" in header and pc.any(pc.not_equal(raw[""], "")).as_py():
         raise ValueError(f"Wind 行情无名尾列存在内容：{symbol}")
     arrays = []
@@ -71,6 +75,13 @@ def _read_stock(path: Path, expected: date, symbol: str) -> pa.Table:
         for t in times
     ):
         raise ValueError(f"Wind 行情时间不是有效 HHMMSSmmm：{symbol}")
+    group = depth_group(symbol)
+    if group and group.startswith("etf_"):
+        table = table.append_column(schema_for(group).field("source_symbol"), table["symbol"])
+        table = table.set_column(
+            0, SCHEMA.field("symbol"),
+            pa.array([canonical_symbol(symbol, group)] * table.num_rows, pa.string()),
+        )
     return table.sort_by([("event_time", "ascending"), ("source_row_no", "ascending")])
 
 
@@ -84,9 +95,9 @@ def convert_day(source: Path, targets: dict[str, Path], expected: date, *, conte
     try:
         for market, p in temporaries.items():
             p.parent.mkdir(parents=True, exist_ok=True)
-            writers[market] = pq.ParquetWriter(p, SCHEMA, compression="zstd")
+            writers[market] = pq.ParquetWriter(p, schema_for(market), compression="zstd")
         for directory in sorted(source.iterdir()):
-            market = stock_market(directory.name)
+            market = depth_group(directory.name)
             if not directory.is_dir() or market not in targets:
                 continue
             if context:
@@ -102,7 +113,7 @@ def convert_day(source: Path, targets: dict[str, Path], expected: date, *, conte
                 pending_rows[market] = 0
         for market in targets:
             if not counts[market]["rows"]:
-                raise ValueError(f"Wind 行情没有 {market} 股票数据")
+                raise ValueError(f"Wind 行情没有 {market} 数据")
             if pending[market]:
                 writers[market].write_table(pa.concat_tables(pending[market]), row_group_size=65536)
         for writer in writers.values():
@@ -119,12 +130,15 @@ def convert_day(source: Path, targets: dict[str, Path], expected: date, *, conte
         raise
 
 
-def _quote_manifest(archive: Path, expected: date) -> list[str]:
+def _quote_manifest(
+    archive: Path, expected: date, *, joint: bool = False, inventory: dict | None = None,
+) -> list[str]:
     result = subprocess.run(["7z", "l", "-slt", str(archive)], capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError("Wind 日包目录读取失败")
     day = f"{expected:%Y%m%d}"
-    stocks, quotes = set(), []
+    stocks, quotes, required = set(), [], set()
+    identities = {}
     for block in result.stdout.split("\n\n"):
         entry = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
         if "Attributes" not in entry or "Path" not in entry:
@@ -132,23 +146,37 @@ def _quote_manifest(archive: Path, expected: date) -> list[str]:
         path = PurePosixPath(entry["Path"])
         if path.is_absolute() or ".." in path.parts or path.parts[0] != day:
             raise ValueError("Wind 日包目录不属于目标日期")
-        if len(path.parts) >= 2 and stock_market(path.parts[1]):
+        if len(path.parts) == 3 and path.name == "行情.csv" and inventory is not None:
+            prefix = path.parts[1][:3]
+            inventory[prefix] = inventory.get(prefix, 0) + 1
+        if len(path.parts) >= 2 and (group := depth_group(path.parts[1])):
             stocks.add(path.parts[1])
-            if len(path.parts) == 3 and path.name == "行情.csv":
+            identity = canonical_symbol(path.parts[1], group)
+            if identity in identities and identities[identity] != path.parts[1]:
+                raise ValueError("Wind 日包证券代码归一后重复")
+            identities[identity] = path.parts[1]
+            names = ["行情.csv"]
+            if joint and group == "sz":
+                names += ["逐笔委托.csv", "逐笔成交.csv"]
+            required.update(f"{day}/{path.parts[1]}/{name}" for name in names)
+            if len(path.parts) == 3 and path.name in names:
                 if int(entry.get("Size", "0")) <= 0:
-                    raise ValueError("Wind 股票行情文件为空")
+                    raise ValueError("Wind 日包必需输入文件为空")
                 quotes.append(path.as_posix())
     if not stocks or len(set(quotes)) != len(quotes):
         raise ValueError("Wind 日包没有股票行情或包含重复文件")
-    if {PurePosixPath(p).parts[1] for p in quotes} != stocks:
-        raise ValueError("Wind 日包部分股票缺少行情CSV，不能发布残缺分区")
+    if set(quotes) != required:
+        raise ValueError("Wind 日包部分股票或ETF缺少行情/逐笔CSV，不能发布残缺分区")
     return sorted(quotes)
 
 
-def extract_quotes(archive: Path, root: Path, expected: date) -> Path:
-    """仅解压行情；成功目录由原子rename产生，失败保留临时现场。"""
+def extract_quotes(
+    archive: Path, root: Path, expected: date, *, joint: bool = False,
+    inventory: dict | None = None,
+) -> Path:
+    """按清单解压行情及可选逐笔；成功目录原子rename，失败保留现场。"""
     target = root / f"{expected:%Y%m%d}"
-    manifest = _quote_manifest(archive, expected)
+    manifest = _quote_manifest(archive, expected, joint=joint, inventory=inventory)
     marker = {"archive_bytes": archive.stat().st_size, "files": manifest}
     if target.is_dir() and (target / ".complete").is_file():
         if json.loads((target / ".complete").read_text()) != marker:
@@ -160,8 +188,10 @@ def extract_quotes(archive: Path, root: Path, expected: date) -> Path:
         raise RuntimeError("Wind 行情缓存缺少完成标记，请检查未完成的解压目录")
     temporary = root / f".{expected:%Y%m%d}-{uuid4().hex}.partial"
     temporary.mkdir(parents=True)
+    include = temporary / "include.txt"
+    include.write_text("\n".join(manifest) + "\n", encoding="utf-8")
     result = subprocess.run(
-        ["7z", "x", "-y", f"-o{temporary}", str(archive), "-r", "-i!行情.csv"],
+        ["7z", "x", "-y", f"-o{temporary}", str(archive), "-scsUTF-8", f"-i@{include}"],
         capture_output=True,
         text=True,
     )
@@ -179,28 +209,7 @@ def extract_quotes(archive: Path, root: Path, expected: date) -> Path:
 
 
 def collect_depth(context: CollectionContext, parameters: dict, _fields: list) -> CollectionResult:
-    if context.data_root is None:
-        raise RuntimeError("Wind 盘口采集缺少数据根目录")
-    expected = date.fromisoformat(str(parameters["trade_date"]))
-    root = context.data_root / "cache" / "wind_depth"
-    archive = root / "archives" / f"{expected:%Y%m}" / f"{expected:%Y%m%d}.7z"
-    targets = {m: context.staging_dir / f"l2_depth_{m}.parquet" for m in DATASET_IDS}
-    with _PIPELINE_LOCK:
-        _check_cancel(context)
-        ensure_archive(expected, archive)
-        _check_cancel(context)
-        source = extract_quotes(archive, root / "extracted", expected)
-        counts = convert_day(source, targets, expected, context=context)
-        shutil.rmtree(source)
-        archive.unlink(missing_ok=True)
-    return CollectionResult(
-        outputs={
-            DATASET_IDS[m]: [
-                DatasetArtifact(
-                    DATASET_IDS[m], p, {"trade_date": expected.isoformat()}, counts[m]["rows"]
-                )
-            ]
-            for m, p in targets.items()
-        },
-        provenance={"source": "wind_baidu_quotes", "archive": archive.name, "markets": counts},
-    )
+    # 兼容已启用股票盘口契约的旧绑定，同样执行六路联合流程。
+    from ..wind_l2_joint import collect_joint
+
+    return collect_joint(context, parameters, _fields)

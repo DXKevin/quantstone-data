@@ -5,6 +5,9 @@ import pyarrow.parquet as pq
 
 from quantstone_data.collection_protocol import CollectionContext
 from quantstone_data.collector_registry import COLLECTORS
+from quantstone_data.collectors.wind_depth import pipeline as depth
+from quantstone_data.collectors.wind_depth.schema import ALL_DATASET_IDS, schema_for
+from quantstone_data.collectors.wind_l2_joint import DATASET_IDS
 from quantstone_data.collectors.wind_l2_sz import pipeline
 from quantstone_data.collectors.wind_l2_sz.pipeline import (
     ORDER,
@@ -78,9 +81,10 @@ def test_wind_collector_and_preset_bindings_are_registered() -> None:
     assert set(collector.operations) == {
         "wind_l2_initial",
         "wind_l2_incremental",
+        "wind_l2_repair",
     }
     assert all(
-        set(operation.datasets) == {ORDER.dataset_id, TRADE.dataset_id}
+        set(operation.datasets) == set(DATASET_IDS)
         for operation in collector.operations.values()
     )
     contracts = {item.contract.id: item.contract for item in DATASET_PRESETS}
@@ -103,13 +107,21 @@ def test_wind_joint_collection_produces_both_outputs(tmp_path: Path, monkeypatch
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()
 
-    def fake_convert(_source: Path, target: Path, spec, _expected: date) -> int:
+    def fake_convert(_source: Path, target: Path, spec, _expected: date, **kwargs) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(spec.schema.empty_table(), target)
         return 10 if spec.key == "order" else 20
 
     monkeypatch.setattr(pipeline, "ensure_archive", fake_archive)
-    monkeypatch.setattr(pipeline, "_extract", lambda *_args: extracted)
+    monkeypatch.setattr(depth, "extract_quotes", lambda *_args, **kwargs: extracted)
+
+    def fake_depth(source, targets, expected, **kwargs):
+        for group, target in targets.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(schema_for(group).empty_table(), target)
+        return {group: {"rows": 30, "symbols": 1} for group in ALL_DATASET_IDS}
+
+    monkeypatch.setattr(depth, "convert_day", fake_depth)
     monkeypatch.setattr(pipeline, "convert_extracted_day", fake_convert)
 
     result = pipeline.collect_wind_l2(
@@ -118,7 +130,7 @@ def test_wind_joint_collection_produces_both_outputs(tmp_path: Path, monkeypatch
         [],
     )
 
-    assert set(result.outputs) == {ORDER.dataset_id, TRADE.dataset_id}
+    assert set(result.outputs) == set(DATASET_IDS)
     assert result.outputs[ORDER.dataset_id][0].row_count == 10
     assert result.outputs[TRADE.dataset_id][0].row_count == 20
     assert not extracted.exists()

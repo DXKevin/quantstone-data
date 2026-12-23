@@ -70,6 +70,8 @@ def test_reviewer_registry_uses_dataset_ids() -> None:
         "tb_xxlpd.cn.stock.l2_trade.sz",
         "tb_xxlpd.cn.stock.l2_depth.sz",
         "tb_xxlpd.cn.stock.l2_depth.sh",
+        "tb_xxlpd.cn.etf.l2_depth.sz",
+        "tb_xxlpd.cn.etf.l2_depth.sh",
         "zhongtai.cn.stock.l2_order.sz",
         "zhongtai.cn.stock.l2_trade.sz",
         "zhongtai.cn.stock.l2_depth.sh",

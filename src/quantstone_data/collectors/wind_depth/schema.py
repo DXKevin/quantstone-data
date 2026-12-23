@@ -11,6 +11,13 @@ PREFIXES = {
     "sh": ("600", "601", "603", "605", "688", "689"),
 }
 DATASET_IDS = {market: f"tb_xxlpd.cn.stock.l2_depth.{market}" for market in PREFIXES}
+ETF_PREFIXES = {
+    "sz": ("158", "159"),
+    "sh": ("510", "511", "512", "513", "515", "516", "517", "518", "520", "530",
+           "526", "551", "560", "561", "562", "563", "581", "588", "589"),
+}
+ETF_DATASET_IDS = {f"etf_{m}": f"tb_xxlpd.cn.etf.l2_depth.{m}" for m in PREFIXES}
+ALL_DATASET_IDS = {**DATASET_IDS, **ETF_DATASET_IDS}
 
 
 def stock_market(symbol: str) -> str | None:
@@ -18,6 +25,24 @@ def stock_market(symbol: str) -> str | None:
         return None
     market = symbol[-2:].lower()
     return market if symbol.startswith(PREFIXES[market]) else None
+
+
+def depth_group(symbol: str) -> str | None:
+    stock = stock_market(symbol)
+    if stock:
+        return stock
+    if not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", symbol):
+        return None
+    if symbol.startswith(ETF_PREFIXES["sz"]) and symbol.endswith(".SZ"):
+        return "etf_sz"
+    # 来源把沪市ETF的目录及万得代码也标成.SZ；依已核实的沪市ETF号段归类。
+    if symbol.startswith(ETF_PREFIXES["sh"]):
+        return "etf_sh"
+    return None
+
+
+def canonical_symbol(symbol: str, group: str) -> str:
+    return symbol[:6] + "." + group[-2:].upper() if group.startswith("etf_") else symbol
 
 
 def _field(name, source, kind="int64", unit=None, nullable=True, description=None):
@@ -83,3 +108,21 @@ FIELDS = [
 SOURCE_FIELDS = FIELDS[:-1]
 SOURCE_NAMES = [field["source_name"] for field in SOURCE_FIELDS]
 SCHEMA = pa.schema([pa.field(f["name"], arrow_type(f["data_type"]), f["nullable"]) for f in FIELDS])
+ETF_FIELDS = [
+    {**f, "unit": "份" if f["unit"] == "股" else f["unit"]}
+    for f in FIELDS
+] + [_field("source_symbol", "万得代码", "string", nullable=False,
+            description="来源原始代码；symbol按已核实ETF市场修正后缀，原值在本列保留")]
+ETF_FIELDS[0] = {**ETF_FIELDS[0], "description": "按ETF实际市场修正后缀的证券代码"}
+ETF_FIELDS[8] = {**ETF_FIELDS[8], "description": "供应商原始整数IOPV，不推断倍率"}
+ETF_SCHEMA = pa.schema([
+    pa.field(f["name"], arrow_type(f["data_type"]), f["nullable"]) for f in ETF_FIELDS
+])
+
+
+def schema_for(group: str) -> pa.Schema:
+    return ETF_SCHEMA if group.startswith("etf_") else SCHEMA
+
+
+def fields_for(group: str) -> list[dict]:
+    return ETF_FIELDS if group.startswith("etf_") else FIELDS

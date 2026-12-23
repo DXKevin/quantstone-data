@@ -1,4 +1,5 @@
 from ...collector_types import CollectorDefinition, CollectorOperation, CollectorParameter
+from ..wind_l2_joint import DATASET_IDS
 from .pipeline import collect_wind_l2
 
 ORDER_DATASET_ID = "tb_xxlpd.cn.stock.l2_order.sz"
@@ -22,10 +23,10 @@ def _operation(
     return CollectorOperation(
         key=key,
         name=name,
-        description="从百度网盘获取 Wind L2 日压缩包，解压深市股票 CSV 并转换为契约 Parquet。",
+        description="一次日包联合生成深市股票逐笔委托/成交及沪深股票/ETF四类盘口。",
         purpose=purpose,
         parameters=parameters,
-        datasets=(ORDER_DATASET_ID, TRADE_DATASET_ID),
+        datasets=DATASET_IDS,
         function=collect_wind_l2,
     )
 
@@ -33,21 +34,22 @@ def _operation(
 OPERATIONS = (
     _operation(
         "wind_l2_initial",
-        "Wind 深市 L2 联合首次采集",
+        "Wind L2 六数据集联合首次采集",
         "initial",
         DATE_RANGE_PARAMETERS,
     ),
     _operation(
         "wind_l2_incremental",
-        "Wind 深市 L2 联合增量采集",
+        "Wind L2 六数据集联合增量采集",
         "incremental",
         INCREMENTAL_PARAMETERS,
     ),
+    _operation("wind_l2_repair", "Wind L2 联合范围修复", "repair", DATE_RANGE_PARAMETERS),
 )
 
 COLLECTOR = CollectorDefinition(
     key="l2_sz_baidu",
-    name="Wind A股 L2（百度网盘）",
-    description="按交易日下载一次 Wind L2 压缩包，联合生成深市逐笔委托和逐笔成交数据。",
+    name="Wind 股票/ETF L2 联合采集（百度网盘）",
+    description="每个交易日只下载、解压一次，联合输出深市股票逐笔及沪深股票/ETF盘口六个数据集。",
     operations={item.key: item for item in OPERATIONS},
 )

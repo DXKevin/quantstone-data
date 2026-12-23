@@ -14,8 +14,8 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
-from ...collection_protocol import CollectionContext, CollectionResult, DatasetArtifact
-from .baidu import ensure_archive
+from ...collection_protocol import CollectionContext, CollectionResult
+from .baidu import ensure_archive as ensure_archive
 
 ORDER_ID = "tb_xxlpd.cn.stock.l2_order.sz"
 TRADE_ID = "tb_xxlpd.cn.stock.l2_trade.sz"
@@ -128,11 +128,16 @@ def _transform(batch: pa.RecordBatch, spec: WindSpec, expected: date) -> pa.Tabl
     return pa.Table.from_arrays(values, schema=spec.schema)
 
 
-def convert_extracted_day(source: Path, target: Path, spec: WindSpec, expected: date) -> int:
+def convert_extracted_day(
+    source: Path, target: Path, spec: WindSpec, expected: date, *, context=None,
+) -> int:
+    from ..wind_depth.pipeline import _check_cancel
+    from ..wind_depth.schema import stock_market
+
     stock_dirs = sorted(
         item
         for item in source.iterdir()
-        if item.is_dir() and item.name[:1] in {"0", "3"}
+        if item.is_dir() and stock_market(item.name) == "sz"
     )
     if not stock_dirs:
         raise RuntimeError(f"解压目录没有深市股票文件：{source}")
@@ -143,6 +148,8 @@ def convert_extracted_day(source: Path, target: Path, spec: WindSpec, expected: 
     rows = 0
     try:
         for stock_dir in stock_dirs:
+            if context:
+                _check_cancel(context)
             csv_path = stock_dir / spec.csv_name
             if not csv_path.is_file():
                 raise FileNotFoundError(f"Wind 股票目录缺少 {spec.csv_name}：{stock_dir}")
@@ -160,6 +167,8 @@ def convert_extracted_day(source: Path, target: Path, spec: WindSpec, expected: 
                 ),
             )
             for batch in reader:
+                if context:
+                    _check_cancel(context)
                 table = _transform(batch, spec, expected)
                 writer.write_table(table)
                 rows += table.num_rows
@@ -202,30 +211,6 @@ def collect_wind_l2(
     parameters: dict,
     _field_contracts: list[dict],
 ) -> CollectionResult:
-    if context.data_root is None:
-        raise RuntimeError("Wind L2 采集器缺少 data_root")
-    run_date = date.fromisoformat(str(parameters["trade_date"]))
-    work_root = context.data_root / "cache" / "wind_l2"
-    archive = work_root / "archives" / f"{run_date:%Y%m}" / f"{run_date:%Y%m%d}.7z"
-    extract_root = work_root / "extracted"
-    outputs: dict[str, list[DatasetArtifact]] = {}
-    with _PIPELINE_LOCK:
-        ensure_archive(run_date, archive)
-        source = _extract(archive, extract_root, run_date)
-        for spec in (ORDER, TRADE):
-            target = context.staging_dir / "outputs" / spec.output_name
-            rows = convert_extracted_day(source, target, spec, run_date)
-            outputs[spec.dataset_id] = [
-                DatasetArtifact(
-                    dataset_id=spec.dataset_id,
-                    path=target,
-                    partition={"trade_date": run_date.isoformat()},
-                    row_count=rows,
-                )
-            ]
-        shutil.rmtree(source)
-        archive.unlink(missing_ok=True)
-    return CollectionResult(
-        outputs=outputs,
-        provenance={"source": "baidu_netdisk", "archive": archive.name},
-    )
+    from ..wind_l2_joint import collect_joint
+
+    return collect_joint(context, parameters, _field_contracts)

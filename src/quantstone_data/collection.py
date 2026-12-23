@@ -362,13 +362,12 @@ def _execute_daily_job(
     if (job.parameters or {}).get("legacy_partition_field"):
         raise HTTPException(status_code=409, detail="该历史任务按交易日定义；请按披露日新建任务")
     if job.operation == "incremental" and job.start_date is None:
-        latest_partition = session.scalar(
-            select(CatalogPartition.partition_key)
-            .where(CatalogPartition.dataset_id == job.dataset_id)
-            .order_by(CatalogPartition.partition_key.desc())
-            .limit(1)
-        )
-        if latest_partition is None:
+        latest_by_output = dict(session.execute(
+            select(CatalogPartition.dataset_id, func.max(CatalogPartition.partition_key))
+            .where(CatalogPartition.dataset_id.in_(operation.datasets))
+            .group_by(CatalogPartition.dataset_id)
+        ).all())
+        if set(latest_by_output) != set(operation.datasets):
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -376,7 +375,8 @@ def _execute_daily_job(
                     "run initial collection first"
                 ),
             )
-        job.start_date = date.fromisoformat(latest_partition) + timedelta(days=1)
+        # 联合数据覆盖可能不同步，不能只按发起者的较新水位跳过其他输出。
+        job.start_date = date.fromisoformat(min(latest_by_output.values())) + timedelta(days=1)
         configured_end = job.parameters.get("end_date")
         job.end_date = date.fromisoformat(configured_end) if configured_end else date.today()
 
