@@ -143,3 +143,7 @@ BaiduPCS-Py，并补入其 Linux/Python 3.12 缺失的纯 Python cipher 模块�
 - 服务先采用开发命令还是配置 systemd；
 - L2 源文件当前格式、目录结构以及迁移后是否允许移动；
 - 扫描器的重复文件判定、失败恢复和多数据集联合导入规则。
+
+Wind 原始压缩包归档可配置 `WIND_L2_ARCHIVE_ROOT`；当前为 `/mnt/h006-b/wind-l2-archives`。
+归档根必须提前创建并授予运行账号写权限，不复用留给合并数据库的 `external-storage`。
+在线服务读取 `.env` 后需重启生效；历史固定运行包使用独立配置，需同步升级运行包后续跑。

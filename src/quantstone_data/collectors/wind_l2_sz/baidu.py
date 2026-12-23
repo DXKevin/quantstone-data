@@ -9,6 +9,8 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 
+from .archive import preserve_archive
+
 DEFAULT_SHARE_URL = "https://pan.baidu.com/s/1qii0cUtTuNc6HBIH0-PwJA"
 DEFAULT_REMOTE_ROOT = "/quant-data/wind-l2"
 
@@ -147,6 +149,13 @@ def _find_shared_archive(api, shared_url: str, run_date: date, password: str | N
 
 
 def ensure_archive(run_date: date, target: Path) -> Path:
+    """完整下载并按配置归档；归档失败禁止进入后续转换清理。"""
+    downloaded = _download_archive(run_date, target)
+    preserve_archive(run_date, downloaded)
+    return downloaded
+
+
+def _download_archive(run_date: date, target: Path) -> Path:
     """转存并下载日压缩包；完整文件按远端大小复用。"""
     _, DownloadParams, Downloader, download, _ = _load_library()
     api = create_api()
