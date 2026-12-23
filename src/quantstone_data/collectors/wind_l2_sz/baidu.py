@@ -1,13 +1,81 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
 from collections import deque
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 
 DEFAULT_SHARE_URL = "https://pan.baidu.com/s/1qii0cUtTuNc6HBIH0-PwJA"
 DEFAULT_REMOTE_ROOT = "/quant-data/wind-l2"
+
+
+class _SharePageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.in_metadata = False
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script" and dict(attrs).get("id") == "locals-data":
+            self.in_metadata = True
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.in_metadata = False
+
+    def handle_data(self, data):
+        if self.in_metadata:
+            self.parts.append(data)
+
+
+def parse_share_page(html: str) -> dict:
+    """兼容新 JSON script 与旧分享页；不执行页面脚本，也不输出含凭证的原文。"""
+    parser = _SharePageParser()
+    parser.feed(html)
+    if parser.parts:
+        raw = "".join(parser.parts)
+    else:
+        match = re.search(r"(?:yunData.setData|locals.mset)\((.+?)\);", html, re.S)
+        if not match:
+            raise RuntimeError("无法解析百度分享目录，请检查分享有效期及提取码")
+        raw = match.group(1)
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("errno", 0) != 0:
+            raise ValueError
+        if not int(data.get("share_uk") or data.get("uk") or 0) or not data.get("shareid"):
+            raise ValueError
+        entries = data["file_list"]
+        if isinstance(entries, dict):
+            entries = entries["list"]
+        if not isinstance(entries, list):
+            raise ValueError
+        data["file_list"] = entries
+    except (ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("百度分享目录元数据不完整") from error
+    return data
+
+
+def shared_paths(api, shared_url: str):
+    from baidupcs_py.baidupcs.api import PcsSharedPath
+    from baidupcs_py.baidupcs.pcs import Method
+
+    response = api._baidupcs._request(Method.Get, shared_url, params=None)
+    response.raise_for_status()
+    api._baidupcs._cookies_update(response.cookies.get_dict())
+    data = parse_share_page(response.text)
+    return [
+        PcsSharedPath.from_(entry)._replace(
+            uk=int(data.get("share_uk") or data["uk"]),
+            share_id=data["shareid"],
+            bdstoken=data.get("bdstoken") or "null",
+        )
+        for entry in data["file_list"]
+    ]
 
 
 def _load_library():
@@ -60,7 +128,7 @@ def _find_shared_archive(api, shared_url: str, run_date: date, password: str | N
         api.access_shared(shared_url, password, show_vcode=False)
     wanted_month = f"{run_date:%Y%m}"
     wanted_name = _archive_name(run_date)
-    queue = deque(api.shared_paths(shared_url))
+    queue = deque(shared_paths(api, shared_url))
     visited: set[str] = set()
     while queue:
         item = queue.popleft()
@@ -69,12 +137,12 @@ def _find_shared_archive(api, shared_url: str, run_date: date, password: str | N
             return item
         if not item.is_dir or item.path in visited:
             continue
+        if re.fullmatch(r"\d{6}", path.name) and path.name != wanted_month:
+            continue
         visited.add(item.path)
         if item.uk is None or item.share_id is None or item.bdstoken is None:
             raise RuntimeError(f"百度分享目录元数据不完整：{item.path}")
-        queue.extend(
-            list_all_sub_paths(api, item.path, item.uk, item.share_id, item.bdstoken)
-        )
+        queue.extend(list_all_sub_paths(api, item.path, item.uk, item.share_id, item.bdstoken))
     return None
 
 

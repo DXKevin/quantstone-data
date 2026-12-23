@@ -68,6 +68,8 @@ def test_reviewer_registry_uses_dataset_ids() -> None:
         "tb_sbkj2077.cn.stock.minute_1m",
         "tb_xxlpd.cn.stock.l2_order.sz",
         "tb_xxlpd.cn.stock.l2_trade.sz",
+        "tb_xxlpd.cn.stock.l2_depth.sz",
+        "tb_xxlpd.cn.stock.l2_depth.sh",
         "zhongtai.cn.stock.l2_order.sz",
         "zhongtai.cn.stock.l2_trade.sz",
         "zhongtai.cn.stock.l2_depth.sh",

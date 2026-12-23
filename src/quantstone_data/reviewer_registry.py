@@ -22,6 +22,7 @@ from .reviewers.tushare.cn.stock.stock_basic import REVIEWER as TUSHARE_STOCK_BA
 from .reviewers.tushare.cn.stock.stock_st import REVIEWER as TUSHARE_STOCK_ST
 from .reviewers.tushare.cn.stock.suspend_d import REVIEWER as TUSHARE_SUSPEND_D
 from .reviewers.tushare.cn.stock.trade_cal import REVIEWER as TUSHARE_TRADE_CAL
+from .reviewers.wind.depth import REVIEWERS as WIND_DEPTH
 from .reviewers.wind.l2 import ORDER_REVIEWER as WIND_L2_ORDER
 from .reviewers.wind.l2 import TRADE_REVIEWER as WIND_L2_TRADE
 from .reviewers.wind.l2 import ZHONGTAI_ORDER_REVIEWER as ZHONGTAI_L2_ORDER
@@ -49,6 +50,7 @@ def _build_registry(
 REVIEWERS = _build_registry(
     (
         *ZHONGTAI_SZ_DEPTH,
+        *WIND_DEPTH,
         TB_AUCTION_PROCESS,
         TB_LQSJ_THS_SECTOR_CATEGORIES,
         TB_LQSJ_THS_CONSTITUENTS,
