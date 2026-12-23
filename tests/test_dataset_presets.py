@@ -35,6 +35,7 @@ def test_presets_are_valid_contracts_that_create_drafts(tmp_path: Path) -> None:
             "tushare.cn.stock.suspend_d",
             "tushare.cn.stock.adj_factor",
             "tushare.cn.stock.trade_cal",
+            "tushare.cn.stock.dividend",
             "tushare.cn.stock.namechange",
             "tushare.cn.stock.stock_basic",
             "tushare.cn.stock.stock_st",

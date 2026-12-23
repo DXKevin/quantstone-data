@@ -699,6 +699,8 @@ def _execute_snapshot_job(
                     _load_collector_credential(job.collector_key),
                     current_artifact_path=current_artifact_path,
                     data_root=data_root,
+                    job_id=job.id,
+                    cancel_requested=lambda job_id=job.id: job_id in _CANCEL_REQUESTS,
                 ),
                 job.parameters,
                 fields,
@@ -792,6 +794,8 @@ def _execute_snapshot_job(
             error_count=report["error_count"],
         )
         return serialize_job(job)
+    except CollectionCancelled:
+        return _finish_snapshot_cancellation(session, job, run, run_directory, report_path)
     except (
         CollectionError,
         URLError,

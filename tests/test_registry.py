@@ -59,6 +59,7 @@ def test_reviewer_registry_uses_dataset_ids() -> None:
         "tushare.cn.stock.adj_factor",
         "tushare.cn.stock.daily",
         "tushare.cn.stock.namechange",
+        "tushare.cn.stock.dividend",
         "tushare.cn.stock.stock_basic",
         "tushare.cn.stock.stk_limit",
         "tushare.cn.stock.stock_st",

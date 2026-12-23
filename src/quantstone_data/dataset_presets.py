@@ -1287,6 +1287,48 @@ DATASET_PRESETS = (
         ),
     ),
     DatasetPreset(
+        key="tushare_dividend",
+        category="TuShare · A股",
+        contract=DatasetCreate(
+            id="tushare.cn.stock.dividend", provider="tushare", region="cn",
+            instrument="stock", dataset_name="dividend", market=None,
+            display_name="A股分红送股",
+            description=("TuShare 分红送股全部阶段和历史的当前快照。每日逐股票全量刷新，"
+                         "保留修订与空日期；非历史时点可见性数据。"),
+            update_frequency="daily", time_granularity="none",
+            collection_bindings=[
+                {"purpose": purpose, "collector_key": "tushare_cn_stock",
+                 "operation": f"dividend_{purpose}", "parameters": {}}
+                for purpose in ("initial", "incremental")
+            ],
+            storage_policy={
+                "logical_partition_field": None, "calendar_dataset_id": None,
+                "layout": "snapshot", "write_strategy": "replace_snapshot", "compaction": None,
+            },
+            primary_key=["ts_code", "source_row_no"], time_field=None,
+            fields=[
+                field("ts_code", "string", "股票代码，保持供应商市场后缀", nullable=False),
+                field("end_date", "date", "分红所属报告期截止日，不是公告日"),
+                field("ann_date", "date", "公告日期（预案、决案）；历史记录可缺失"),
+                field("div_proc", "string", "实施进度，保留全部来源阶段"),
+                field("stk_div", "float64", "每股送转数量", unit="股/股"),
+                field("stk_bo_rate", "float64", "每股送股数量", unit="股/股"),
+                field("stk_co_rate", "float64", "每股转增数量", unit="股/股"),
+                field("cash_div", "float64", "每股分红（税后），保留来源值", unit="元/股"),
+                field("cash_div_tax", "float64", "每股分红（税前）", unit="元/股"),
+                field("record_date", "date", "股权登记日"),
+                field("ex_date", "date", "除权除息日"),
+                field("pay_date", "date", "派息日"),
+                field("div_listdate", "date", "红股上市日"),
+                field("imp_ann_date", "date", "实施公告日"),
+                field("base_date", "date", "分红基准日"),
+                field("base_share", "float64", "分红基准股本", unit="万股"),
+                field("source_row_no", "int64",
+                      "本次快照单股票响应行号，从1起；刷新后可变，不是分红事件ID", nullable=False),
+            ],
+        ),
+    ),
+    DatasetPreset(
         key="tushare_namechange",
         category="TuShare · A股",
         contract=DatasetCreate(

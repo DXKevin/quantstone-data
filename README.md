@@ -256,3 +256,6 @@ API/SDK 读取；契约、分页方式与日期语义见 [ETF PCF 说明](docs/e
 Wind 日包支持一次下载、解压，联合采集深市股票逐笔委托/成交，以及沪深股票/ETF四类盘口，
 独立保留来源字段及精度，
 用于接续截至 2026-03-23 的中泰历史；见 [Wind 盘口说明](docs/wind-depth.md)。
+
+分红送股 `tushare.cn.stock.dividend`：保留全部阶段与历史，逐股票完整刷新快照，覆盖历史修订。
+字段、每日更新策略及 SDK 示例见[TuShare 分红送股说明](docs/tushare-dividend.md)。

@@ -11,6 +11,7 @@ from .daily import (
     collect_daily_incremental,
     collect_daily_initial,
 )
+from .dividend import collect as collect_dividend
 from .index_basic import collect_incremental as collect_index_basic_incremental
 from .index_basic import collect_initial as collect_index_basic_initial
 from .index_daily import collect_incremental as collect_index_daily_incremental
@@ -68,6 +69,15 @@ SUSPEND_RATE_LIMIT = RateLimit(calls=50, period_seconds=60, scope="suspend_d")
 LIMIT_RETRY = RetryPolicy(attempts=6, delay_seconds=30, max_delay_seconds=300)
 
 OPERATIONS = (
+    *(
+        CollectorOperation(
+            key=f"dividend_{purpose}", name=f"分红送股{label}",
+            description="逐只获取上市、退市及暂停上市股票全部分红阶段与历史，审核后替换完整快照。",
+            purpose=purpose, parameters=(), datasets=("tushare.cn.stock.dividend",),
+            function=collect_dividend, retry=RetryPolicy(attempts=1),
+        )
+        for purpose, label in (("initial", "首次采集"), ("incremental", "全量刷新"))
+    ),
     CollectorOperation(
         key="index_basic_initial",
         name="指数基本信息首次采集",

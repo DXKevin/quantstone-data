@@ -21,6 +21,7 @@
 ```text
 tushare.cn.stock.daily
 tushare.cn.stock.stk_limit
+tushare.cn.stock.dividend
 ths.cn.stock.daily
 tb_l2.cn.stock.l2_order.sh
 tb_l2.cn.stock.l2_order.sz
