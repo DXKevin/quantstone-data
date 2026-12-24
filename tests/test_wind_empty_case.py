@@ -65,3 +65,43 @@ def test_skip_only_verified_three_header_only_files(tmp_path, tick_mode):
     assert record['reason'] == 'all_three_files_header_only'
     assert len(record['tick_evidence']) == 2
     assert pq.read_table(target)['symbol'].to_pylist() == ['510010.SH']
+
+
+@pytest.mark.parametrize('changes', [
+    {'万得代码': '563010.SZ', '交易所代码': '563010'},
+    {'交易所代码': '563010'},
+])
+def test_identity_skip_requires_opt_in_and_skips_whole_file(tmp_path, changes):
+    import hashlib
+
+    source = tmp_path / 'source'
+    write_csv(source, '510010.SZ')
+    quote = write_csv(source, '563000.sz', rows=[{}, changes])
+    target = tmp_path / 'etf.parquet'
+    with pytest.raises(pipeline.QuoteIdentityError):
+        pipeline.convert_day(source, {'etf_sh': target}, DAY)
+    assert not target.exists()
+    counts = pipeline.convert_day(source, {'etf_sh': target}, DAY,
+                                  skip_etf_identity_mismatch=True)
+    assert counts['etf_sh'] == {'rows': 1, 'symbols': 1}
+    assert pq.read_table(target)['symbol'].to_pylist() == ['510010.SH']
+    record = json.loads((tmp_path / 'anomalies.jsonl').read_text())
+    assert record['reason'] == 'quote_identity_mismatch'
+    assert record['action'] == 'skip_invalid_security'
+    assert record['source_symbol'] == '563000.sz'
+    assert record['rows'] == 2
+    assert record['csv_exchange_codes'] == ['563000', '563010']
+    assert record['quote_sha256'] == hashlib.sha256(quote.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize('case', ['stock', 'date', 'all_invalid'])
+def test_identity_skip_does_not_swallow_other_errors(tmp_path, case):
+    source = tmp_path / 'source'
+    group = 'sz' if case == 'stock' else 'etf_sh'
+    code = '000001.SZ' if case == 'stock' else '563000.sz'
+    changes = {'自然日': '20260325'} if case == 'date' else {'万得代码': '563010.SZ'}
+    write_csv(source, code, rows=[changes])
+    target = tmp_path / 'out.parquet'
+    with pytest.raises(ValueError):
+        pipeline.convert_day(source, {group: target}, DAY, skip_etf_identity_mismatch=True)
+    assert not target.exists()

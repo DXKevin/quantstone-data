@@ -41,6 +41,18 @@ class EmptyQuoteError(ValueError):
     """格式正确但只有表头的行情文件；不等于可以直接忽略。"""
 
 
+class QuoteIdentityError(ValueError):
+    """证券身份不匹配，携带整份来源文件的核对证据。"""
+
+    def __init__(self, symbol, raw):
+        super().__init__(f"Wind 行情证券代码与目录不一致：{symbol}")
+        self.evidence = {
+            'rows': raw.num_rows,
+            'csv_symbols': sorted(pc.unique(raw['万得代码']).to_pylist()),
+            'csv_exchange_codes': sorted(pc.unique(raw['交易所代码']).to_pylist()),
+        }
+
+
 def _empty_tick_evidence(archive: Path | None, expected: date, symbol: str) -> dict:
     if archive is None:
         raise ValueError('空行情缺少原包核验，不能跳过证券')
@@ -90,6 +102,9 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         raise EmptyQuoteError(f"Wind 行情为空：{symbol}")
     if "" in header and pc.any(pc.not_equal(raw[""], "")).as_py():
         raise ValueError(f"Wind 行情无名尾列存在内容：{symbol}")
+    if (not pc.all(pc.equal(pc.utf8_upper(raw['万得代码']), symbol.upper())).as_py()
+            or not pc.all(pc.equal(raw['交易所代码'], symbol[:6])).as_py()):
+        raise QuoteIdentityError(symbol, raw)
     arrays = []
     for field in SOURCE_FIELDS:
         value = raw[field["source_name"]]
@@ -130,10 +145,6 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         arrays.append(value)
     arrays.append(pa.array(range(1, raw.num_rows + 1), type=pa.int64()))
     table = pa.Table.from_arrays(arrays, schema=SCHEMA)
-    if not pc.all(pc.equal(pc.utf8_upper(table["symbol"]), symbol.upper())).as_py():
-        raise ValueError(f"Wind 行情证券代码与目录不一致：{symbol}")
-    if not pc.all(pc.equal(table["exchange_code"], symbol[:6])).as_py():
-        raise ValueError(f"Wind 行情交易所代码不一致：{symbol}")
     if not pc.all(pc.equal(table["trade_date"], pa.scalar(expected))).as_py():
         raise ValueError(f"Wind 行情日期与目标日期不一致：{symbol}")
     times = table["event_time"].to_pylist()
@@ -156,6 +167,7 @@ def convert_day(
     source: Path, targets: dict[str, Path], expected: date, *, context=None,
     diagnostics_path: Path | None = None,
     source_archive: Path | None = None,
+    skip_etf_identity_mismatch: bool = False,
 ) -> dict:
     """每次只读一只证券，保留来源行号及所有同时间记录，按64K行写出。"""
     writers = {}
@@ -182,6 +194,16 @@ def convert_day(
                 table = _read_stock(
                     directory / "行情.csv", expected, directory.name, anomaly_sink=record,
                 )
+            except QuoteIdentityError as error:
+                if not skip_etf_identity_mismatch or not market.startswith('etf_'):
+                    raise
+                record({'trade_date': expected.isoformat(), 'source_symbol': directory.name,
+                        'symbol': canonical_symbol(directory.name, market),
+                        'reason': 'quote_identity_mismatch', 'action': 'skip_invalid_security',
+                        'quote_sha256': hashlib.sha256(
+                            (directory / '行情.csv').read_bytes()).hexdigest(),
+                        **error.evidence})
+                continue
             except EmptyQuoteError:
                 if not market.startswith('etf_'):
                     raise

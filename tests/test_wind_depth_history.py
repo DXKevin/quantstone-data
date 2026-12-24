@@ -215,3 +215,21 @@ def test_overflow_trace_survives_cache_cleanup_and_is_verified(tmp_path, monkeyp
     trace.unlink()
     with pytest.raises(ValueError, match='追溯'):
         h.verify_receipt(root, plan, DAY)
+
+
+def test_identity_gap_receipt_survives_cache_cleanup(tmp_path, monkeypatch):
+    root, plan = plan_for(tmp_path, ['etf_sh'])
+    source = mock_source(monkeypatch, tmp_path)
+    write_csv(source, '563000.sz', rows=[{'万得代码': '563010.SZ', '交易所代码': '563010'}])
+    h.convert_one(root, plan, DAY, skip_etf_identity_mismatch=True)
+    assert not source.exists()
+    assert h.verify_receipt(root, plan, DAY)
+    receipt = json.loads((root / 'receipts' / f'{DAY}.json').read_text())
+    assert receipt['files']['etf_sh']['symbols'] == 1
+    assert receipt['anomalies']['invalid_securities'] == 1
+    assert receipt['anomalies']['empty_securities'] == 0
+    trace = root / receipt['anomalies']['path']
+    assert json.loads(trace.read_text())['csv_symbols'] == ['563010.SZ']
+    trace.write_text('{}\n')
+    with pytest.raises(ValueError, match='追溯记录'):
+        h.verify_receipt(root, plan, DAY)

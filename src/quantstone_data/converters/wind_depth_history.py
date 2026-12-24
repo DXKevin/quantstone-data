@@ -151,7 +151,7 @@ def verify_receipt(root, plan, day, only_group=None):
     return True
 
 
-def convert_one(root, plan, day):
+def convert_one(root, plan, day, *, skip_etf_identity_mismatch=False):
     scratch = Path(plan['scratch_root'])
     expected = date.fromisoformat(day)
     archive = scratch / 'archives' / f'{expected:%Y%m}' / f'{expected:%Y%m%d}.7z'
@@ -172,6 +172,7 @@ def convert_one(root, plan, day):
     diagnostics = root / 'diagnostics' / f'{day}-overflow.jsonl'
     counts = convert_day(
         source, targets, expected, diagnostics_path=diagnostics, source_archive=archive,
+        skip_etf_identity_mismatch=skip_etf_identity_mismatch,
     )
     files = {}
     for group, path in targets.items():
@@ -201,7 +202,8 @@ def convert_one(root, plan, day):
                       'sha256': digest(diagnostics),
                       'count': len(reasons),
                       'nullified_fields': reasons.count('int64_overflow'),
-                      'empty_securities': reasons.count('all_three_files_header_only')},
+                      'empty_securities': reasons.count('all_three_files_header_only'),
+                      'invalid_securities': reasons.count('quote_identity_mismatch')},
     })
     # 完成凭据持久化之后才清理本批次下载缓存；源分享/远端转存不删除。
     shutil.rmtree(source)
