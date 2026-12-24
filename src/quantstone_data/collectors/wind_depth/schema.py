@@ -31,6 +31,7 @@ def depth_group(symbol: str) -> str | None:
     stock = stock_market(symbol)
     if stock:
         return stock
+    symbol = symbol.upper()
     if not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", symbol):
         return None
     if symbol.startswith(ETF_PREFIXES["sz"]) and symbol.endswith(".SZ"):

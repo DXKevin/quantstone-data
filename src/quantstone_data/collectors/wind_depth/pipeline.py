@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import os
 import re
@@ -35,6 +37,42 @@ def _check_cancel(context):
         raise CollectionCancelled("Wind L2 联合采集已取消")
 
 
+class EmptyQuoteError(ValueError):
+    """格式正确但只有表头的行情文件；不等于可以直接忽略。"""
+
+
+def _empty_tick_evidence(archive: Path | None, expected: date, symbol: str) -> dict:
+    if archive is None:
+        raise ValueError('空行情缺少原包核验，不能跳过证券')
+    headers = {
+        '逐笔委托.csv': ('万得代码,交易所代码,自然日,时间,委托编号,交易所委托号,'
+                     '委托类型,委托代码,委托价格,委托数量'),
+        '逐笔成交.csv': ('万得代码,交易所代码,自然日,时间,成交编号,成交代码,委托代码,'
+                     'BS标志,成交价格,成交数量,叫卖序号,叫买序号'),
+    }
+    evidence = {}
+    for name, header in headers.items():
+        member = f'{expected:%Y%m%d}/{symbol}/{name}'
+        listing = subprocess.run(
+            ['7z', 'l', '-slt', str(archive), member], capture_output=True, text=True, check=True,
+        )
+        entries = [dict(line.split(' = ', 1) for line in block.splitlines() if ' = ' in line)
+                   for block in listing.stdout.split('\n\n')]
+        matches = [e for e in entries if e.get('Path') == member]
+        if len(matches) != 1 or not 0 < int(matches[0].get('Size', '0')) <= 4096:
+            raise ValueError(f'空行情的{name}缺失或非空，不能跳过证券：{symbol}')
+        data = subprocess.run(
+            ['7z', 'x', '-so', str(archive), member], capture_output=True, check=True,
+        ).stdout
+        rows = list(csv.reader(io.StringIO(data.decode('gbk'))))
+        expected_header = header.split(',')
+        if len(rows) != 1 or rows[0] not in (expected_header, [*expected_header, '']):
+            raise ValueError(f'空行情的{name}不是仅表头，不能跳过证券：{symbol}')
+        evidence[name] = {'rows': 0, 'bytes': len(data),
+                          'sha256': hashlib.sha256(data).hexdigest()}
+    return evidence
+
+
 def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -> pa.Table:
     with path.open(encoding="gbk", newline="") as handle:
         header = next(csv.reader(handle), [])
@@ -49,7 +87,7 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         ),
     )
     if not raw.num_rows:
-        raise ValueError(f"Wind 行情为空：{symbol}")
+        raise EmptyQuoteError(f"Wind 行情为空：{symbol}")
     if "" in header and pc.any(pc.not_equal(raw[""], "")).as_py():
         raise ValueError(f"Wind 行情无名尾列存在内容：{symbol}")
     arrays = []
@@ -92,7 +130,7 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         arrays.append(value)
     arrays.append(pa.array(range(1, raw.num_rows + 1), type=pa.int64()))
     table = pa.Table.from_arrays(arrays, schema=SCHEMA)
-    if not pc.all(pc.equal(table["symbol"], symbol)).as_py():
+    if not pc.all(pc.equal(pc.utf8_upper(table["symbol"]), symbol.upper())).as_py():
         raise ValueError(f"Wind 行情证券代码与目录不一致：{symbol}")
     if not pc.all(pc.equal(table["exchange_code"], symbol[:6])).as_py():
         raise ValueError(f"Wind 行情交易所代码不一致：{symbol}")
@@ -117,6 +155,7 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
 def convert_day(
     source: Path, targets: dict[str, Path], expected: date, *, context=None,
     diagnostics_path: Path | None = None,
+    source_archive: Path | None = None,
 ) -> dict:
     """每次只读一只证券，保留来源行号及所有同时间记录，按64K行写出。"""
     writers = {}
@@ -139,9 +178,21 @@ def convert_day(
                 continue
             if context:
                 _check_cancel(context)
-            table = _read_stock(
-                directory / "行情.csv", expected, directory.name, anomaly_sink=record,
-            )
+            try:
+                table = _read_stock(
+                    directory / "行情.csv", expected, directory.name, anomaly_sink=record,
+                )
+            except EmptyQuoteError:
+                if not market.startswith('etf_'):
+                    raise
+                evidence = _empty_tick_evidence(source_archive, expected, directory.name)
+                record({'trade_date': expected.isoformat(), 'source_symbol': directory.name,
+                        'symbol': canonical_symbol(directory.name, market),
+                        'reason': 'all_three_files_header_only', 'action': 'skip_empty_security',
+                        'quote_sha256': hashlib.sha256(
+                            (directory / '行情.csv').read_bytes()).hexdigest(),
+                        'tick_evidence': evidence})
+                continue
             pending[market].append(table)
             pending_rows[market] += table.num_rows
             counts[market]["rows"] += table.num_rows

@@ -1,5 +1,6 @@
 """一个日包、一次解压、六个独立契约的联合采集。"""
 
+import json
 import shutil
 from datetime import date
 
@@ -42,9 +43,10 @@ def collect_joint(context, parameters, _fields):
                        / str(context.run_id) / f'{expected:%Y%m%d}.jsonl')
         counts = depth.convert_day(
             source, targets, expected, context=context, diagnostics_path=diagnostics,
+            source_archive=archive,
         )
         with diagnostics.open(encoding='utf-8') as stream:
-            anomaly_count = sum(1 for _ in stream)
+            reasons = [json.loads(line)['reason'] for line in stream]
         for group, target in targets.items():
             dataset_id = ALL_DATASET_IDS[group]
             outputs[dataset_id] = [DatasetArtifact(
@@ -65,5 +67,7 @@ def collect_joint(context, parameters, _fields):
         "source": "wind_baidu_joint", "archive": archive.name, "depth": counts,
         "quote_prefix_counts": inventory,
         "anomalies_path": str(diagnostics),
-        "anomalies_count": anomaly_count,
+        "anomalies_count": len(reasons),
+        "nullified_fields": reasons.count('int64_overflow'),
+        "empty_securities": reasons.count('all_three_files_header_only'),
     })

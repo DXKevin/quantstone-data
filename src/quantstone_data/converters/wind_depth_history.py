@@ -170,7 +170,9 @@ def convert_one(root, plan, day):
     targets = {g: partial / f'l2_depth_{g}.parquet' for g in groups}
     event(root, 'converting', current_date=day, total_dates=len(plan['dates']))
     diagnostics = root / 'diagnostics' / f'{day}-overflow.jsonl'
-    counts = convert_day(source, targets, expected, diagnostics_path=diagnostics)
+    counts = convert_day(
+        source, targets, expected, diagnostics_path=diagnostics, source_archive=archive,
+    )
     files = {}
     for group, path in targets.items():
         with pq.ParquetFile(path) as parquet:
@@ -191,13 +193,15 @@ def convert_one(root, plan, day):
         path.rename(dest)
         sync_dir(dest.parent)
     with diagnostics.open(encoding='utf-8') as stream:
-        anomaly_count = sum(1 for _ in stream)
+        reasons = [json.loads(line)['reason'] for line in stream]
     save_json(root / 'receipts' / f'{day}.json', {
         'day': day, 'files': files, 'quote_prefix_counts': inventory,
         'archive_bytes': archive.stat().st_size,
         'anomalies': {'path': str(diagnostics.relative_to(root)),
                       'sha256': digest(diagnostics),
-                      'count': anomaly_count},
+                      'count': len(reasons),
+                      'nullified_fields': reasons.count('int64_overflow'),
+                      'empty_securities': reasons.count('all_three_files_header_only')},
     })
     # 完成凭据持久化之后才清理本批次下载缓存；源分享/远端转存不删除。
     shutil.rmtree(source)
