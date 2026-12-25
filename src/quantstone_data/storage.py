@@ -111,6 +111,19 @@ def read_dataset_rows(
                 _key_predicate(field_name, raw_value, schema.field(field_name).type)
             )
         parquet_filters.extend(time_filters)
+        # 历史快照可能含数亿行，默认预览只需首批记录。
+        if not partition_field and not query_mode:
+            batches = pq.ParquetFile(file_path).iter_batches(
+                batch_size=max(1, limit - len(rows)), columns=selected_columns
+            )
+            batch = next(batches, None)
+            result_columns = selected_columns or schema.names
+            files_read += 1
+            if batch is not None:
+                rows.extend(batch.to_pylist())
+            if len(rows) >= limit:
+                break
+            continue
         table = pq.read_table(
             file_path, filters=parquet_filters or None,
             columns=_read_columns(selected_columns, wildcard_filters),

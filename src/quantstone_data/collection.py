@@ -698,6 +698,15 @@ def _execute_snapshot_job(
                     run_directory,
                     _load_collector_credential(job.collector_key),
                     current_artifact_path=current_artifact_path,
+                    snapshot_paths={
+                        part.dataset_id: data_root / part.file_path
+                        for part in session.scalars(
+                            select(CatalogPartition).where(
+                                CatalogPartition.dataset_id.in_(operation.snapshot_dependencies),
+                                CatalogPartition.partition_key == "snapshot",
+                            )
+                        )
+                    } if operation.snapshot_dependencies else {},
                     data_root=data_root,
                     job_id=job.id,
                     cancel_requested=lambda job_id=job.id: job_id in _CANCEL_REQUESTS,

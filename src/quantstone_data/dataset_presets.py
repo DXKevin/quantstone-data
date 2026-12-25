@@ -682,6 +682,32 @@ DATASET_PRESETS = (
         ),
     ),
     DatasetPreset(
+        key="tushare_index_weight",
+        category="TuShare · 指数",
+        contract=DatasetCreate(
+            id="tushare.cn.index.index_weight", provider="tushare", region="cn",
+            instrument="index", dataset_name="index_weight", market=None,
+            display_name="指数成分和权重",
+            description="按指数基本信息名单获取历史成分及权重，保留上游实际日期。",
+            update_frequency="monthly", time_granularity="none",
+            collection_bindings=[{
+                "purpose": "initial", "collector_key": "tushare_cn_stock",
+                "operation": "index_weight_initial", "parameters": {},
+            }],
+            storage_policy={
+                "logical_partition_field": None, "calendar_dataset_id": None,
+                "layout": "snapshot", "write_strategy": "replace_snapshot", "compaction": None,
+            },
+            primary_key=["index_code", "con_code", "trade_date"], time_field=None,
+            fields=[
+                field("index_code", "string", "指数代码", nullable=False),
+                field("con_code", "string", "成分证券代码", nullable=False),
+                field("trade_date", "date", "权重数据日期，不代表调样生效日", nullable=False),
+                field("weight", "float64", "权重（%）", nullable=False),
+            ],
+        ),
+    ),
+    DatasetPreset(
         key="tushare_index_daily",
         category="TuShare · 指数",
         contract=DatasetCreate(

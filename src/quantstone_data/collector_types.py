@@ -39,6 +39,7 @@ class CollectorOperation:
     function: Callable
     rate_limit: RateLimit | None = None
     retry: RetryPolicy = RetryPolicy()
+    snapshot_dependencies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -29,6 +29,7 @@ class CollectionContext:
     job_id: str | None = None
     cancel_requested: Callable[[], bool] | None = None
     partition_field: str = "trade_date"
+    snapshot_paths: dict[str, Path] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

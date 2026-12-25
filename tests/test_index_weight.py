@@ -1,0 +1,102 @@
+from datetime import date
+from io import BytesIO
+
+import pyarrow.parquet as pq
+import pytest
+from test_collection import create_client, wait_for_job
+
+from quantstone_data.collection_protocol import CollectionContext
+from quantstone_data.collectors.tushare_cn_stock import index_basic
+from quantstone_data.collectors.tushare_cn_stock import index_weight as w
+from quantstone_data.dataset_presets import DATASET_PRESETS
+
+
+def row(code, day="20240929"):
+    return dict(index_code=code, con_code="X", trade_date=day, weight=0.0)
+
+
+def test_index_weight_chain(tmp_path, monkeypatch):
+    monkeypatch.setenv("TUSHARE_TOKEN", "test")
+
+    def basic(token, market, fields, **kwargs):
+        return [
+            {
+                **dict.fromkeys(fields),
+                "ts_code": market + ".TI",
+                "name": market,
+                "market": market,
+                "publisher": "test",
+                "category": "test",
+            }
+        ]
+
+    calls = []
+
+    def page(ctx, api, params, fields):
+        code = params["index_code"]
+        assert params["end_date"] == "20240930"
+        calls.append((code, params["offset"]))
+        if code == "SW.TI":
+            return [], False
+        if params["offset"] == 0:
+            return [row(code)], True
+        return [row(code, "20240901")], False
+
+    monkeypatch.setattr(index_basic, "call_api", basic)
+    monkeypatch.setattr(w, "request_page", page)
+    with create_client(tmp_path) as client:
+        for dataset in [w.BASIC_ID, w.DATASET_ID]:
+            contract = next(p.contract for p in DATASET_PRESETS if p.contract.id == dataset)
+            r = client.post("/api/v1/datasets", json=contract.model_dump(mode="json"))
+            assert r.status_code == 201, r.text
+            base = "/api/v1/datasets/" + dataset
+            assert client.post(base + "/activate").status_code == 200
+            job = client.post(
+                "/api/v1/collection-jobs",
+                json=dict(
+                    dataset_id=dataset,
+                    operation="initial",
+                    input_method="collector",
+                    parameters={"end_date": "2024-09-30"} if dataset == w.DATASET_ID else {},
+                ),
+            ).json()
+            assert client.post(f"/api/v1/collection-jobs/{job['id']}/execute").status_code == 202
+            done = wait_for_job(client, job["id"]).json()
+            assert done["status"] == "succeeded", done.get("error")
+        assert len(calls) == 7
+        data = client.get(base + "/download", params={"index_code": "CSI.TI"})
+        table = pq.read_table(BytesIO(data.content))
+        assert table["trade_date"].to_pylist() == [date(2024, 9, 1), date(2024, 9, 29)]
+
+
+def test_split_resume_and_repeat(tmp_path, monkeypatch):
+    ctx = CollectionContext("r", tmp_path, "test")
+
+    def page(ctx, api, p, fields):
+        return [row("A", p["start_date"])], p["start_date"] != p["end_date"]
+
+    monkeypatch.setattr(w, "request_page", page)
+    monkeypatch.setattr(w, "MAX_OFFSET", 0)
+    end = date(1990, 1, 2)
+    out = w._fetch(ctx, tmp_path, "A", end)
+    assert pq.read_table(out).num_rows == 2
+    monkeypatch.setattr(w, "MAX_OFFSET", 100000)
+    assert w._fetch(ctx, tmp_path, "A", end) == out
+    with pytest.raises(w.CollectionError, match="重复"):
+        w._history(ctx, "A", date(1990, 1, 1), end)
+    with pytest.raises(w.CollectionError, match="错码"):
+        w._history(ctx, "B", date(1990, 1, 1), end)
+
+
+@pytest.mark.parametrize("weight", [float("nan"), -1, 101])
+def test_invalid_weight(tmp_path, weight):
+    import pyarrow as pa
+
+    from quantstone_data.reviewer_types import ReviewContext
+    from quantstone_data.reviewers.tushare.cn.index.index_weight import review
+
+    contract = next(p.contract for p in DATASET_PRESETS if p.contract.id == w.DATASET_ID)
+    path = tmp_path / "bad.parquet"
+    record = {**row("A"), "trade_date": date(2024, 9, 1), "weight": weight}
+    pq.write_table(pa.Table.from_pylist([record], schema=w.SCHEMA), path)
+    assert not review(ReviewContext(path, contract)).passed

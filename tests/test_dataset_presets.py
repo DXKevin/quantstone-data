@@ -20,6 +20,7 @@ def test_presets_are_valid_contracts_that_create_drafts(tmp_path: Path) -> None:
             "tb_lqsj_ths.cn.index.daily",
             "tb_lqsj_ths.cn.index.minute_1m",
             "tushare.cn.index.index_basic",
+            "tushare.cn.index.index_weight",
             "tushare.cn.index.index_daily",
             "tb_sbkj2077.cn.stock.minute_1m",
             "tb_lhsjk.cn.stock.auction_process",

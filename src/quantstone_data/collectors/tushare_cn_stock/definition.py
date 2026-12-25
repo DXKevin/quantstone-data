@@ -5,6 +5,7 @@ from ...collector_types import (
     RateLimit,
     RetryPolicy,
 )
+from . import index_weight
 from .adj_factor import collect_incremental as collect_adj_factor_incremental
 from .adj_factor import collect_initial as collect_adj_factor_initial
 from .daily import (
@@ -77,6 +78,13 @@ OPERATIONS = (
             function=collect_dividend, retry=RetryPolicy(attempts=1),
         )
         for purpose, label in (("initial", "首次采集"), ("incremental", "全量刷新"))
+    ),
+    CollectorOperation(
+        key="index_weight_initial", name="指数成分和权重历史采集",
+        description="按已发布指数基本信息逐指数获取全部历史权重。",
+        purpose="initial", datasets=(index_weight.DATASET_ID,),
+        parameters=(CollectorParameter("end_date", "date", False, "截止日期，默认今天"),),
+        function=index_weight.collect, snapshot_dependencies=(index_weight.BASIC_ID,),
     ),
     CollectorOperation(
         key="index_basic_initial",

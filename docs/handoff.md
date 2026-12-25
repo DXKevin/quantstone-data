@@ -1,5 +1,12 @@
 # Agent 工作交接
 
+## 2026-12-25 TuShare 指数权重首次历史采集
+
+- 用户只要历史，暂不开调度。按正式 index_basic 全部 10857 个代码采集，截止 2026-12-25。实现见 architecture-and-decisions.md。525 项 pytest 和 ruff 通过，包含模拟正式名单到下载，以及跨页重复、拆分、断点和异常权重。前端未改。
+- 正在运行用户服务 quantstone-index-weight-history，见 var/tmp/weights/run.log。按指数写入数据根 cache/tushare.cn.index.index_weight/2026-12-25，每 50 个记录进度。供应商同接口串行，开头大指数多，预计耗时较长。空文件也代表请求完成，不能视作有权重。
+- 一次性 quantstone-index-weight-publish 等待预采集和 Wind 2026 入库退出，源码未变且空闲时按需备份和重启，创建指数数据分类下的数据集并提交首次任务，复用同截止日断点，缺失项重试，审核通过后验证科创50下载。查看 var/tmp/weights/watch.log 和 job.json。目前生产尚未发布。若源码变动导致退出，核查后再部署，勿重复提交。后续核对失败代码、空指数数量、总行数及日期范围。
+
+
 ## 2026-12-25 Wind 盘口审核复用与在途发布
 
 - 用户已批准2026年批次正式入库。quantstone-wind-depth-import-2026 正在按旧流程运行，不要中断或重复提交。202410只转换。新流程见 wind-depth.md，新版CLI与服务一起使用时不变文件单次摘要、同盘移动一次全行审核。pytest 520项及ruff通过，覆盖同大小同mtime替换阻断、复制复审和移动复用。未改前端。
