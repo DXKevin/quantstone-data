@@ -26,7 +26,7 @@ def test_index_weight_chain(tmp_path, monkeypatch):
                 "name": market,
                 "market": market,
                 "publisher": "test",
-                "category": "test",
+                "category": "行业指数",
             }
         ]
 
@@ -144,3 +144,39 @@ def test_missing_cursor_date_blocks_publish(tmp_path, monkeypatch):
     with pytest.raises(w.CollectionError, match="边界日"):
         w._fetch(ctx, tmp_path, "A", date(2024, 10, 1))
     assert not list(tmp_path.glob("*.parquet"))
+
+
+def test_only_stock_indexes_even_when_bonds_already_cached(tmp_path, monkeypatch):
+    import pyarrow as pa
+
+    basic = tmp_path / "basic.parquet"
+    categories = [
+        "规模指数",
+        "综合指数",
+        "行业指数",
+        "主题指数",
+        "策略指数",
+        "风格指数",
+        "债券指数",
+        "基金指数",
+        "期货指数",
+        "多资产指数",
+        "其他指数",
+        "新类别",
+        "其他指数",
+    ]
+    codes = [f"T{i}" for i in range(12)] + ["806001.SI"]
+    pq.write_table(pa.table({"ts_code": codes, "category": categories}), basic)
+    ctx = CollectionContext("r", tmp_path, "test")
+    calls = []
+
+    def page(ctx, api, p, fields):
+        calls.append(p["index_code"])
+        return [row(p["index_code"])], False
+
+    monkeypatch.setattr(w, "request_page", page)
+    end = date(2024, 10, 1)
+    w._fetch(ctx, tmp_path, "T6", end)
+    calls.clear()
+    paths = w.prepare(ctx, basic, end, tmp_path)
+    assert set(calls) == set(paths) == set(codes[:6] + ["806001.SI"])

@@ -1,4 +1,4 @@
-"""按正式 index_basic 名单逐指数采集历史权重，按指数断点续采。"""
+"""按正式 index_basic 股票指数名单逐指数采集历史权重，按指数断点续采。"""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
@@ -146,10 +146,37 @@ def _fetch(ctx, folder, code, end):
     return path
 
 
-def prepare(ctx, basic, end, folder):
-    codes = sorted(set(pq.ParquetFile(basic).read(columns=["ts_code"])["ts_code"].to_pylist()))
+STOCK_CATEGORIES = frozenset(
+    {
+        "综合指数",
+        "规模指数",
+        "行业指数",
+        "主题指数",
+        "风格指数",
+        "策略指数",
+    }
+)
+
+
+def stock_index_codes(basic):
+    """按指数类别选择，不按指数名称或交易所猜测资产类型。"""
+    table = pq.ParquetFile(basic).read(columns=["ts_code", "category"])
+    codes = {
+        code
+        for code, category in zip(
+            table["ts_code"].to_pylist(), table["category"].to_pylist(), strict=True
+        )
+        if category in STOCK_CATEGORIES
+        # 申万三板做市的编制说明明确跟踪新三板做市股票。
+        or (category == "其他指数" and code == "806001.SI")
+    }
     if not codes:
-        raise CollectionError("指数基本信息为空")
+        raise CollectionError("指数基本信息中未找到股票指数")
+    return sorted(codes)
+
+
+def prepare(ctx, basic, end, folder):
+    codes = stock_index_codes(basic)
     folder.mkdir(parents=True, exist_ok=True)
     paths = {}
     failures = []

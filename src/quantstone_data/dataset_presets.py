@@ -688,7 +688,7 @@ DATASET_PRESETS = (
             id="tushare.cn.index.index_weight", provider="tushare", region="cn",
             instrument="index", dataset_name="index_weight", market=None,
             display_name="指数成分和权重",
-            description="按指数基本信息名单获取历史成分及权重，保留上游实际日期。",
+            description="按指数基本信息筛选股票指数，获取历史成分及权重，保留上游实际日期。",
             update_frequency="monthly", time_granularity="none",
             collection_bindings=[{
                 "purpose": "initial", "collector_key": "tushare_cn_stock",

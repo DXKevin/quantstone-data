@@ -81,7 +81,7 @@ OPERATIONS = (
     ),
     CollectorOperation(
         key="index_weight_initial", name="指数成分和权重历史采集",
-        description="按已发布指数基本信息逐指数获取全部历史权重。",
+        description="按已发布指数基本信息筛选股票指数，逐指数获取历史权重。",
         purpose="initial", datasets=(index_weight.DATASET_ID,),
         parameters=(CollectorParameter("end_date", "date", False, "截止日期，默认今天"),),
         function=index_weight.collect, snapshot_dependencies=(index_weight.BASIC_ID,),
