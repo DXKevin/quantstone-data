@@ -1,7 +1,7 @@
 """按正式 index_basic 名单逐指数采集历史权重，按指数断点续采。"""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
+from datetime import date
 from hashlib import sha256
 from uuid import uuid4
 
@@ -48,7 +48,7 @@ def _cancel(ctx):
         raise CollectionCancelled("指数权重采集已取消")
 
 
-def _history(ctx, code, start, end):
+def _window(ctx, code, start, end):
     pages = []
     offset = 0
     seen = set()
@@ -81,24 +81,68 @@ def _history(ctx, code, start, end):
         if more is False and len(rows) < params["limit"]:
             break
     else:
-        if start == end:
+        # 仅当跨页日期单调倒序时才能确定哪些日期完整。
+        table = pa.concat_tables(pages)
+        days = table["trade_date"].to_pylist()
+        if any(a < b for a, b in zip(days, days[1:], strict=False)):
+            raise CollectionError(f"{code} 超限区间日期未按倒序排列，无法安全续采")
+        boundary = days[-1]
+        if boundary == days[0]:
             raise CollectionError(f"{code} 单日数据超过分页上限")
-        # 放弃截断区间，按不相交的自然日重新查询，不依赖供应商排序。
-        mid = start + (end - start) // 2
-        return pa.concat_tables(
-            [_history(ctx, code, start, mid), _history(ctx, code, mid + timedelta(days=1), end)]
-        )
-    return pa.concat_tables(pages) if pages else SCHEMA.empty_table()
+        return table.filter(pc.greater(table["trade_date"], boundary)), boundary
+    return (pa.concat_tables(pages) if pages else SCHEMA.empty_table()), None
+
+
+def _save(table, path):
+    tmp = path.with_suffix(f".{uuid4()}.tmp")
+    pq.write_table(table, tmp, compression="zstd", write_page_checksum=True)
+    tmp.replace(path)
+
+
+def _history(ctx, code, start, end, parts=None):
+    chunks = []
+    while True:
+        _cancel(ctx)
+        path = parts / f"{end.isoformat()}.parquet" if parts else None
+        if path and path.exists():
+            table = pq.ParquetFile(path, page_checksum_verification=True).read()
+            if (
+                not table.num_rows
+                or table.schema != SCHEMA
+                or table["index_code"].unique().to_pylist() != [code]
+                or pc.max(table["trade_date"]).as_py() > end
+            ):
+                raise CollectionError(f"{code} 断点文件异常")
+            cursor = date.fromisoformat(table.schema.metadata[b"next_end"].decode())
+            table = table.replace_schema_metadata(None)
+            if not start <= cursor < pc.min(table["trade_date"]).as_py():
+                raise CollectionError(f"{code} 断点日期异常")
+        else:
+            table, cursor = _window(ctx, code, start, end)
+        if chunks and (not table.num_rows or pc.max(table["trade_date"]).as_py() != end):
+            raise CollectionError(f"{code} 续查缺少边界日 {end}")
+        if path and cursor is not None and not path.exists():
+            parts.mkdir(parents=True, exist_ok=True)
+            _save(table.replace_schema_metadata({b"next_end": cursor.isoformat().encode()}), path)
+            log_event(
+                "index_weight_checkpoint",
+                index_code=code,
+                rows=table.num_rows,
+                next_end=cursor.isoformat(),
+            )
+        chunks.append(table)
+        if cursor is None:
+            return pa.concat_tables(chunks)
+        end = cursor
 
 
 def _fetch(ctx, folder, code, end):
     _cancel(ctx)
     path = folder / (sha256(code.encode()).hexdigest() + ".parquet")
     if not path.exists():
-        table = _history(ctx, code, date(1990, 1, 1), end)
-        tmp = path.with_suffix(f".{uuid4()}.tmp")
-        pq.write_table(table, tmp, compression="zstd", write_page_checksum=True)
-        tmp.replace(path)
+        parts = folder / "partial" / path.stem
+        table = _history(ctx, code, date(1990, 1, 1), end, parts)
+        _save(table, path)
     return path
 
 

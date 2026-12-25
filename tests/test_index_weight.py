@@ -73,7 +73,9 @@ def test_split_resume_and_repeat(tmp_path, monkeypatch):
     ctx = CollectionContext("r", tmp_path, "test")
 
     def page(ctx, api, p, fields):
-        return [row("A", p["start_date"])], p["start_date"] != p["end_date"]
+        if p["start_date"] != p["end_date"]:
+            return [row("A", p["end_date"]), row("A", p["start_date"])], True
+        return [row("A", p["start_date"])], False
 
     monkeypatch.setattr(w, "request_page", page)
     monkeypatch.setattr(w, "MAX_OFFSET", 0)
@@ -100,3 +102,45 @@ def test_invalid_weight(tmp_path, weight):
     record = {**row("A"), "trade_date": date(2024, 9, 1), "weight": weight}
     pq.write_table(pa.Table.from_pylist([record], schema=w.SCHEMA), path)
     assert not review(ReviewContext(path, contract)).passed
+
+
+def test_cursor_replays_only_partial_day_after_interrupt(tmp_path, monkeypatch):
+    ctx = CollectionContext("r", tmp_path, "test")
+    requests = []
+
+    def page(ctx, api, p, fields):
+        requests.append(p["end_date"])
+        if len(requests) == 1:
+            return [row("A", "20240930"), row("A", "20240828")], True
+        if len(requests) == 2:
+            raise RuntimeError("interrupted")
+        return [row("A", "20240828"), {**row("A", "20240828"), "con_code": "Y"}], False
+
+    monkeypatch.setattr(w, "request_page", page)
+    monkeypatch.setattr(w, "MAX_OFFSET", 0)
+    end = date(2024, 10, 1)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        w._fetch(ctx, tmp_path, "A", end)
+    table = pq.read_table(w._fetch(ctx, tmp_path, "A", end))
+    assert requests == ["20241001", "20240828", "20240828"]
+    assert table["con_code"].to_pylist() == ["X", "X", "Y"]
+
+
+@pytest.mark.parametrize("days", [["20240101", "20240102"], ["20240101"]])
+def test_unsafe_cursor_rejected(tmp_path, monkeypatch, days):
+    ctx = CollectionContext("r", tmp_path, "test")
+    monkeypatch.setattr(w, "request_page", lambda *args: ([row("A", d) for d in days], True))
+    monkeypatch.setattr(w, "MAX_OFFSET", 0)
+    with pytest.raises(w.CollectionError):
+        w._fetch(ctx, tmp_path, "A", date(2024, 1, 3))
+    assert not list(tmp_path.rglob("*.parquet"))
+
+
+def test_missing_cursor_date_blocks_publish(tmp_path, monkeypatch):
+    ctx = CollectionContext("r", tmp_path, "test")
+    responses = iter([([row("A", "20240930"), row("A", "20240828")], True), ([], False)])
+    monkeypatch.setattr(w, "request_page", lambda *args: next(responses))
+    monkeypatch.setattr(w, "MAX_OFFSET", 0)
+    with pytest.raises(w.CollectionError, match="边界日"):
+        w._fetch(ctx, tmp_path, "A", date(2024, 10, 1))
+    assert not list(tmp_path.glob("*.parquet"))
