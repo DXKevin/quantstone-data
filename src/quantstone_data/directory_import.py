@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import shutil
+import stat
 import threading
 from datetime import UTC, date, datetime
 from functools import partial
@@ -89,6 +90,19 @@ def _schema_for(dataset: Dataset) -> DatasetSchemaVersion:
         for item in dataset.schemas
         if item.version == dataset.current_schema_version
     )
+
+
+def _wind_stamp(path: Path, schema: DatasetSchemaVersion) -> dict:
+    # rename 会改变 ctime，移动前严格比较，移动后再核对 inode、长度和 mtime。
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("Wind 盘口只允许导入普通文件")
+    return {
+        "device": st.st_dev, "inode": st.st_ino, "size": st.st_size,
+        "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns,
+        "schema": schema.version, "review_version": 1,
+        "fields": [[f.name, f.data_type, f.nullable] for f in schema.fields],
+    }
 
 
 def _summary(entries: list[dict]) -> dict:
@@ -203,10 +217,17 @@ def _scan_job(job_id: str, session_factory, data_root: Path) -> None:
                     ))
                     entry["replaces_path"] = previous.file_path
                 try:
+                    reuse = (job.scanner_key == "wind_depth"
+                             and job.parameters.get("transfer_mode", "move") == "move")
+                    stamp = _wind_stamp(source, schema) if reuse else None
                     report = _review_import(
                         job, dataset.id, ReviewContext(source, schema, trade_date),
                         source, data_root
                     )
+                    if stamp and report.passed:
+                        if stamp != _wind_stamp(source, schema):
+                            raise ValueError("Wind 盘口审核期间文件发生变化")
+                        entry["wind_review"] = stamp
                     entry["row_count"] = report.row_count
                     entry["status"] = "ready" if report.passed else "invalid"
                     entry["errors"] = list(report.errors)
@@ -338,8 +359,11 @@ def _stage_and_publish(
         entry["partition_key"],
         run.id,
     )
+    stamp = entry.get("wind_review") if job.scanner_key == "wind_depth" and moved_source else None
     try:
         if moved_source:
+            if stamp and stamp != _wind_stamp(source, schema):
+                raise ValueError("Wind 盘口文件或契约在审核后发生变化，请重新扫描")
             try:
                 os.replace(source, staging)
             except OSError as error:
@@ -350,15 +374,23 @@ def _stage_and_publish(
                 raise
         else:
             shutil.copy2(source, staging)
-        context = ReviewContext(staging, schema, trade_date)
-        report = _review_import(job, dataset.id, context, source, data_root)
-        if not report.passed:
-            run.status = "review_failed"
-            run.error = "；".join(
-                str(item.get("rule") or item.get("message")) for item in report.errors
-            )
-            session.commit()
-            raise ValueError(f"{entry['partition_key']} 审核失败：{run.error}")
+        if stamp:
+            current = _wind_stamp(staging, schema)
+            current["ctime_ns"] = stamp["ctime_ns"]
+            if current != stamp:
+                raise ValueError("Wind 盘口移动后文件不一致")
+            row_count = entry["row_count"]
+        else:
+            context = ReviewContext(staging, schema, trade_date)
+            report = _review_import(job, dataset.id, context, source, data_root)
+            if not report.passed:
+                run.status = "review_failed"
+                run.error = "；".join(
+                    str(item.get("rule") or item.get("message")) for item in report.errors
+                )
+                session.commit()
+                raise ValueError(f"{entry['partition_key']} 审核失败：{run.error}")
+            row_count = report.row_count
         publish_partition_transaction(
             session,
             data_root=data_root,
@@ -366,7 +398,7 @@ def _stage_and_publish(
             storage_policy=dataset.storage_policy or {},
             partition_key=entry["partition_key"],
             artifact_path=staging,
-            row_count=report.row_count,
+            row_count=row_count,
             run=run,
             calculate_sha256=False,
             expected_previous_path=entry.get("replaces_path"),

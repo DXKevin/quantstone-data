@@ -121,7 +121,20 @@ def test_scanners_only_depth():
         assert op.filename == f'l2_depth_{group}.parquet'
 
 
-def test_directory_import_four_depth_outputs(tmp_path):
+@pytest.mark.parametrize('mode', ['move', 'copy', 'replace'])
+def test_directory_import_four_depth_outputs(tmp_path, monkeypatch, mode):
+    import os
+
+    from quantstone_data import directory_import
+
+    reviews = []
+    original = directory_import._review_import
+
+    def track(*args):
+        reviews.append(args[1])
+        return original(*args)
+
+    monkeypatch.setattr(directory_import, '_review_import', track)
     from fastapi.testclient import TestClient
     from test_directory_import import _wait_status
 
@@ -147,13 +160,26 @@ def test_directory_import_four_depth_outputs(tmp_path):
                 'dataset_id': dataset, 'scanner_key': 'wind_depth',
                 'operation': f'import_{group}', 'purpose': 'repair',
                 'source_root': str(data / 'imports' / 'outputs' / group),
+                'transfer_mode': 'copy' if mode == 'copy' else 'move',
             })
             assert r.status_code == 202, r.text
             job = r.json()['id']
             _wait_status(client, job, {'review_ready'})
+            if mode == 'replace':
+                target = targets[group]
+                st = target.stat()
+                tmp = target.with_suffix('.replacement')
+                tmp.write_bytes(target.read_bytes())
+                os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+                tmp.replace(target)
+                assert client.post(f'/api/v1/import-jobs/{job}/execute').status_code == 200
+                _wait_status(client, job, {'failed'})
+                assert target.exists()
+                continue
             assert client.post(f'/api/v1/import-jobs/{job}/execute').status_code == 200
             _wait_status(client, job, {'succeeded'})
-            assert not targets[group].exists()
+            assert targets[group].exists() == (mode == 'copy')
+            assert reviews.count(dataset) == (2 if mode == 'copy' else 1)
             entries = client.get('/api/v1/catalog/partitions',
                                  params={'dataset_id': dataset}).json()
             assert len(entries) == 1 and entries[0]['row_count'] == 1
@@ -196,7 +222,16 @@ def test_all_reviews_finish_before_any_publish(tmp_path, monkeypatch):
                          'size_bytes': p.stat().st_size}]
             return self.jobs[path.split('/')[2]]
     api = Fake()
+    hashed = []
+    original_digest = h.digest
+
+    def track_digest(path):
+        hashed.append(path)
+        return original_digest(path)
+
+    monkeypatch.setattr(h, 'digest', track_digest)
     h.import_all(root, plan, api)
+    assert len(hashed) == len(set(hashed)) == 5
     assert api.published == set(ALL_DATASET_IDS)
     assert json.loads((root / 'state.json').read_text())['status'] == 'published'
 
@@ -233,3 +268,19 @@ def test_identity_gap_receipt_survives_cache_cleanup(tmp_path, monkeypatch):
     trace.write_text('{}\n')
     with pytest.raises(ValueError, match='追溯记录'):
         h.verify_receipt(root, plan, DAY)
+
+
+def test_cached_digest_detects_replacement_even_with_same_mtime(tmp_path):
+    import os
+
+    path = tmp_path / 'part'
+    path.write_bytes(b'original')
+    expected = h.digest(path)
+    verified = {}
+    assert h._matches_digest(path, expected, verified)
+    st = path.stat()
+    replacement = tmp_path / 'replacement'
+    replacement.write_bytes(b'modified')
+    replacement.replace(path)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert not h._matches_digest(path, expected, verified)

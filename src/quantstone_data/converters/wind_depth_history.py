@@ -128,7 +128,24 @@ def output_path(root, group, day):
     return root / 'outputs' / group / day.replace('-', '') / f'l2_depth_{group}.parquet'
 
 
-def verify_receipt(root, plan, day, only_group=None):
+def _file_stamp(path):
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _matches_digest(path, expected, verified):
+    if verified is None:
+        return digest(path) == expected
+    stamp = _file_stamp(path)
+    if path in verified:
+        return verified[path] == (stamp, expected)
+    if digest(path) != expected or stamp != _file_stamp(path):
+        return False
+    verified[path] = (stamp, expected)
+    return True
+
+
+def verify_receipt(root, plan, day, only_group=None, *, verified=None):
     receipt_path = root / 'receipts' / f'{day}.json'
     if not receipt_path.is_file():
         return False
@@ -138,7 +155,7 @@ def verify_receipt(root, plan, day, only_group=None):
     if 'anomalies' in receipt:
         info = receipt['anomalies']
         path = root / info['path']
-        if not path.is_file() or digest(path) != info['sha256']:
+        if not path.is_file() or not _matches_digest(path, info['sha256'], verified):
             raise ValueError(f'异常追溯记录缺失或变化：{day}')
     for group, info in receipt['files'].items():
         if only_group is not None and group != only_group:
@@ -146,7 +163,7 @@ def verify_receipt(root, plan, day, only_group=None):
         path = output_path(root, group, day)
         if not path.is_file() or path.stat().st_size != info['bytes']:
             raise ValueError(f'暂存成品缺失或大小变化：{day}/{group}')
-        if digest(path) != info['sha256']:
+        if not _matches_digest(path, info['sha256'], verified):
             raise ValueError(f'暂存成品摘要变化：{day}/{group}')
     return True
 
@@ -255,6 +272,7 @@ def wait_job(api, job):
 
 def import_all(root, plan, api):
     """所有转换齐全后才创建审核；所有清单通过后逐数据集发布，非跨历史事务。"""
+    verified = {}  # 仅本次进程复用，恢复时重新校验待发布文件。
     jobs = {}
     for group, dataset in ALL_DATASET_IDS.items():
         check_contract(api, group)
@@ -270,12 +288,13 @@ def import_all(root, plan, api):
     # 已进入审核阶段后允许move成品缺失；通过任务清单和最终Catalog恢复核对。
     if not any(jobs.values()):
         for day in plan['dates']:
-            if not verify_receipt(root, plan, day):
+            if not verify_receipt(root, plan, day, verified=verified):
                 raise ValueError(f'尚未完成全部转换：{day}')
     for group, job in jobs.items():
         if job is None:
             for day, groups in plan['dates'].items():
-                if group in groups and not verify_receipt(root, plan, day, group):
+                if group in groups and not verify_receipt(
+                        root, plan, day, group, verified=verified):
                     raise ValueError(f'缺少转换凭据：{day}')
             job = api.call('/import-jobs', {
                 'dataset_id': ALL_DATASET_IDS[group], 'scanner_key': 'wind_depth',
@@ -289,6 +308,11 @@ def import_all(root, plan, api):
         if ({e['partition_key'] for e in manifest['files']} != expected
                 or any(e['status'] not in {'ready', 'duplicate'} for e in manifest['files'])):
             raise ValueError(f'{group}审核清单不完整或有异常，未继续发布')
+        if jobs[group]['status'] == 'review_ready':
+            for entry in manifest['files']:
+                if entry['status'] == 'ready' and not verify_receipt(
+                        root, plan, entry['partition_key'], group, verified=verified):
+                    raise ValueError('审核后转换凭据缺失')
         save_json(root / 'reviews' / f'{group}.json', manifest)
     for job in jobs.values():
         if (root / 'STOP').exists():
