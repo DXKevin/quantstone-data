@@ -105,3 +105,30 @@ def test_identity_skip_does_not_swallow_other_errors(tmp_path, case):
     with pytest.raises(ValueError):
         pipeline.convert_day(source, {group: target}, DAY, skip_etf_identity_mismatch=True)
     assert not target.exists()
+
+
+@pytest.mark.parametrize('directory,code', [('510010.SZ', '510010.SH'), ('510010.sh', '510010.sz')])
+def test_sh_etf_suffix_alias_keeps_csv_identity(tmp_path, directory, code):
+    source = tmp_path / 'source'
+    write_csv(source, directory, rows=[{'万得代码': code}, {}])
+    target = tmp_path / 'etf.parquet'
+    pipeline.convert_day(source, {'etf_sh': target}, DAY)
+    result = pq.read_table(target)
+    assert result['symbol'].to_pylist() == ['510010.SH'] * 2
+    assert result['source_symbol'].to_pylist() == [code, directory]
+    context = ReviewContext(target, SimpleNamespace(
+        fields=[SimpleNamespace(**f) for f in fields_for('etf_sh')]), DAY)
+    assert review_depth(context, 'etf_sh').passed
+
+
+@pytest.mark.parametrize('directory,code,exchange', [
+    ('510010.SZ', '510010.BJ', '510010'),
+    ('510010.SZ', '510010.SH', '510020'),
+    ('510010.SZ', '510020.SH', '510020'),
+    ('159919.SZ', '159919.SH', '159919'),
+    ('600000.SH', '600000.SZ', '600000'),
+])
+def test_suffix_exception_stays_limited(tmp_path, directory, code, exchange):
+    quote = write_csv(tmp_path, directory, rows=[{}, {'万得代码': code, '交易所代码': exchange}])
+    with pytest.raises(pipeline.QuoteIdentityError):
+        pipeline._read_stock(quote, DAY, directory)

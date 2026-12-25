@@ -102,7 +102,14 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         raise EmptyQuoteError(f"Wind 行情为空：{symbol}")
     if "" in header and pc.any(pc.not_equal(raw[""], "")).as_py():
         raise ValueError(f"Wind 行情无名尾列存在内容：{symbol}")
-    if (not pc.all(pc.equal(pc.utf8_upper(raw['万得代码']), symbol.upper())).as_py()
+    group = depth_group(symbol)
+    codes = pc.utf8_upper(raw['万得代码'])
+    if group == 'etf_sh':
+        # 沪市ETF目录和CSV可能分别使用不同后缀，六位证券代码必须逐行一致。
+        matches = pc.is_in(codes, value_set=pa.array([symbol[:6] + '.SH', symbol[:6] + '.SZ']))
+    else:
+        matches = pc.equal(codes, symbol.upper())
+    if (not pc.all(matches).as_py()
             or not pc.all(pc.equal(raw['交易所代码'], symbol[:6])).as_py()):
         raise QuoteIdentityError(symbol, raw)
     arrays = []
@@ -153,7 +160,6 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
         for t in times
     ):
         raise ValueError(f"Wind 行情时间不是有效 HHMMSSmmm：{symbol}")
-    group = depth_group(symbol)
     if group and group.startswith("etf_"):
         table = table.append_column(schema_for(group).field("source_symbol"), table["symbol"])
         table = table.set_column(

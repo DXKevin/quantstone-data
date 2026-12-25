@@ -179,3 +179,10 @@ ETF来源目录/万得代码后缀兼容大小写，symbol仍按已确认市场�
 诊断reason=quote_identity_mismatch、action=skip_invalid_security，记录目录代码、CSV代码集合、
 行数及文件SHA，完成凭据invalid_securities单独统计；不把错码内容重新分配给另一证券。
 原包完整保留，成品含已知证券缺口，后续集中审核入库。
+
+### 沪市 ETF 目录与 CSV 后缀差异（2026-12-25）
+
+已识别为沪市 ETF 的目录与 CSV 万得代码分别允许 .SH 或 .SZ，忽略大小写。
+每行的六位数字、交易所代码仍须与目录一致。symbol 统一为 .SH，source_symbol
+保留 CSV 原值。其他后缀、数字错位及归一后重复仍阻断，股票与深市 ETF 不适用此例外。
+2026 年 11 月 2、3、13、16、18 日按该规则重转，未启用 7 月 6 日的错码跳过选项。
