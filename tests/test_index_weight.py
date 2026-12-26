@@ -90,7 +90,7 @@ def test_split_resume_and_repeat(tmp_path, monkeypatch):
         w._history(ctx, "B", date(1990, 1, 1), end)
 
 
-@pytest.mark.parametrize("weight", [float("nan"), -1, 101])
+@pytest.mark.parametrize("weight", [float("nan"), float("-inf"), float("inf"), 101])
 def test_invalid_weight(tmp_path, weight):
     import pyarrow as pa
 
@@ -180,3 +180,29 @@ def test_only_stock_indexes_even_when_bonds_already_cached(tmp_path, monkeypatch
     calls.clear()
     paths = w.prepare(ctx, basic, end, tmp_path)
     assert set(calls) == set(paths) == set(codes[:6] + ["806001.SI"])
+
+
+def test_negative_weights_warn_and_preserve_values(tmp_path):
+    import json
+
+    import pyarrow as pa
+
+    from quantstone_data.reviewer_types import ReviewContext
+    from quantstone_data.reviewers.tushare.cn.index.index_weight import review
+
+    contract = next(p.contract for p in DATASET_PRESETS if p.contract.id == w.DATASET_ID)
+    path = tmp_path / "signed.parquet"
+    records = [
+        {**row("A"), "trade_date": date(2024, 9, i), "weight": weight}
+        for i, weight in enumerate([-3.839, 0, -0.064, 100], 1)
+    ]
+    pq.write_table(pa.Table.from_pylist(records, schema=w.SCHEMA), path)
+    report = json.loads(json.dumps(review(ReviewContext(path, contract)).as_dict()))
+    assert report["passed"] and not report["errors"]
+    (warning,) = report["warnings"]
+    assert warning["index_code"] == "A" and warning["count"] == 2
+    assert warning["details"] == [
+        {"trade_date": "2024-09-01", "con_code": "X", "weight": -3.839},
+        {"trade_date": "2024-09-03", "con_code": "X", "weight": -0.064},
+    ]
+    assert pq.read_table(path).to_pylist() == records
