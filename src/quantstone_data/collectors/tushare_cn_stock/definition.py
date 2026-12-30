@@ -5,7 +5,7 @@ from ...collector_types import (
     RateLimit,
     RetryPolicy,
 )
-from . import index_weight
+from . import daily_basic, index_weight
 from .adj_factor import collect_incremental as collect_adj_factor_incremental
 from .adj_factor import collect_initial as collect_adj_factor_initial
 from .daily import (
@@ -213,6 +213,18 @@ OPERATIONS = (
         datasets=(STOCK_ST_DATASET_ID,),
         function=collect_stock_st_incremental,
         rate_limit=DAILY_RATE_LIMIT,
+    ),
+    *(
+        CollectorOperation(
+            key=f"daily_basic_{purpose}", name=f"A股每日指标{label}",
+            description="按交易日获取全市场估值、股息率、股本、市值及收盘涨跌状态。",
+            purpose=purpose,
+            parameters=INCREMENTAL_PARAMETERS if purpose=="incremental" else DATE_RANGE_PARAMETERS,
+            datasets=(daily_basic.DATASET_ID,), function=daily_basic.collect,
+            retry=RetryPolicy(attempts=1),
+        )
+        for purpose, label in (("initial", "首次采集"), ("incremental", "增量更新"),
+                               ("repair", "范围修复"))
     ),
     CollectorOperation(
         key="daily_initial",

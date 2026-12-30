@@ -41,6 +41,7 @@ def test_presets_are_valid_contracts_that_create_drafts(tmp_path: Path) -> None:
             "tushare.cn.stock.stock_basic",
             "tushare.cn.stock.stock_st",
             "tushare.cn.stock.daily",
+            "tushare.cn.stock.daily_basic",
             "tb_xxlpd.cn.stock.l2_order.sz",
             "tb_xxlpd.cn.stock.l2_trade.sz",
             "zhongtai.cn.stock.l2_order.sz",

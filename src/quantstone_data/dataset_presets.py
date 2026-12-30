@@ -1559,6 +1559,50 @@ DATASET_PRESETS = (
         ),
     ),
     DatasetPreset(
+        key="tushare_daily_basic",
+        category="TuShare · A股",
+        contract=DatasetCreate(
+            id="tushare.cn.stock.daily_basic",
+            provider="tushare", region="cn", instrument="stock",
+            dataset_name="daily_basic", market=None, display_name="A股每日指标",
+            description="TuShare daily_basic 全市场估值、股息率、股本、市值及收盘涨跌状态。",
+            update_frequency="daily", time_granularity="day",
+            collection_bindings=[
+                {"purpose": purpose, "collector_key": "tushare_cn_stock",
+                 "operation": f"daily_basic_{purpose}", "parameters": {}}
+                for purpose in ("initial", "incremental", "repair")
+            ],
+            storage_policy={
+                "logical_partition_field": "trade_date",
+                "calendar_dataset_id": "tushare.cn.stock.trade_cal",
+                "layout": "yearly_with_delta", "write_strategy": "replace_partition",
+                "compaction": "yearly",
+            },
+            primary_key=["ts_code", "trade_date"], time_field="trade_date",
+            fields=[
+                field("ts_code", "string", "TS股票代码", nullable=False),
+                field("trade_date", "date", "交易日期", nullable=False),
+                field("close", "float64", "收盘价", unit="元"),
+                field("turnover_rate", "float64", "换手率", unit="%"),
+                field("turnover_rate_f", "float64", "自由流通股换手率", unit="%"),
+                field("volume_ratio", "float64", "量比"),
+                field("pe", "float64", "市盈率"),
+                field("pe_ttm", "float64", "滚动市盈率"),
+                field("pb", "float64", "市净率"),
+                field("ps", "float64", "市销率"),
+                field("ps_ttm", "float64", "滚动市销率"),
+                field("dv_ratio", "float64", "股息率（上年除息）", unit="%"),
+                field("dv_ttm", "float64", "滚动股息率（近12个月）", unit="%"),
+                field("total_share", "float64", "总股本", unit="万股"),
+                field("float_share", "float64", "流通股本", unit="万股"),
+                field("free_share", "float64", "自由流通股本", unit="万股"),
+                field("total_mv", "float64", "总市值", unit="万元"),
+                field("circ_mv", "float64", "流通市值", unit="万元"),
+                field("limit_status", "int32", "收盘涨跌状态（0 至 6）"),
+            ],
+        ),
+    ),
+    DatasetPreset(
         key="wind_l2_order_sz",
         category="Wind · A股 L2",
         contract=DatasetCreate(

@@ -17,6 +17,7 @@ from .reviewers.tushare.cn.index.index_daily import REVIEWER as TUSHARE_INDEX_DA
 from .reviewers.tushare.cn.index.index_weight import REVIEWER as TUSHARE_INDEX_WEIGHT
 from .reviewers.tushare.cn.stock.adj_factor import REVIEWER as TUSHARE_ADJ_FACTOR
 from .reviewers.tushare.cn.stock.daily import REVIEWER as TUSHARE_DAILY
+from .reviewers.tushare.cn.stock.daily_basic import REVIEWER as TUSHARE_DAILY_BASIC
 from .reviewers.tushare.cn.stock.dividend import REVIEWER as TUSHARE_DIVIDEND
 from .reviewers.tushare.cn.stock.namechange import REVIEWER as TUSHARE_NAMECHANGE
 from .reviewers.tushare.cn.stock.stk_limit import REVIEWER as TUSHARE_STK_LIMIT
@@ -69,6 +70,7 @@ REVIEWERS = _build_registry(
         TB_MINUTE_1M,
         TUSHARE_ADJ_FACTOR,
         TUSHARE_DAILY,
+        TUSHARE_DAILY_BASIC,
         TUSHARE_NAMECHANGE,
         TUSHARE_DIVIDEND,
         TUSHARE_STOCK_BASIC,
