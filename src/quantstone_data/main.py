@@ -27,6 +27,8 @@ from .dataset_deletion import router as dataset_deletion_router
 from .dataset_presets import router as dataset_presets_router
 from .directory_import import recover_interrupted_import_jobs
 from .directory_import import router as directory_import_router
+from .disk_monitor import DiskMonitor
+from .disk_monitor import router as disk_router
 from .l2_path_migration import migrate_l2_directory_paths
 from .local_read import LeaseCleaner
 from .logging_config import configure_logging, log_event
@@ -116,10 +118,14 @@ def create_app(
         scheduler.start()
         lease_cleaner = LeaseCleaner(resolved_data_root)
         lease_cleaner.start()
+        monitor = app.state.disk_monitor = DiskMonitor(resolved_data_root)
+        monitor.worker.start()
         log_event("application_started", data_root=resolved_data_root)
         try:
             yield
         finally:
+            monitor.stop.set()
+            monitor.worker.join(timeout=2)
             lease_cleaner.shutdown()
             scheduler.shutdown()
             executor.shutdown()
@@ -136,6 +142,7 @@ def create_app(
     app.include_router(schedules_router, prefix="/api/v1")
     app.include_router(catalog_router, prefix="/api/v1")
     app.include_router(collectors_router, prefix="/api/v1")
+    app.include_router(disk_router, prefix="/api/v1")
     app.include_router(overview_router, prefix="/api/v1")
     app.include_router(storage_router, prefix="/api/v1")
     app.include_router(maintenance_router, prefix="/api/v1")

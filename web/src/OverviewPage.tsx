@@ -1,3 +1,4 @@
+import StorageMonitor from "./StorageMonitor";
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { api, type CollectionJobCreatePayload, type CollectionPurpose, type CollectorDefinition, type CollectorOperation, type CollectorParameter, type DatasetOverview, type DatasetStatus, type DatasetSummary } from "./api";
@@ -212,6 +213,8 @@ export default function OverviewPage({ datasets, collectors, onOpen, onOpenColle
 
       {actionNotice && <div className="notice-banner"><CheckCircle2 size={17} />{actionNotice}</div>}
       {actionError && !pendingStart && <div className="form-error"><AlertCircle size={17} />{actionError}</div>}
+
+      <StorageMonitor />
 
       <CoverageHeatmap onOpen={onOpen} refreshToken={coverageRefresh} />
 

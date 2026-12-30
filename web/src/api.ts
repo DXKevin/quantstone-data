@@ -530,7 +530,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export type StorageIO = {
+  timestamp: number | null;
+  disks: Record<string, { online: boolean; device?: string; total?: number; free?: number; metrics: null | {read: number; write: number; busy: number; iops: number; latency: number | null; queue: number} }>;
+  points: [number, number | null, number | null, number | null][];
+};
+
 export const api = {
+  storageIO: (minutes: number, disk: string, signal: AbortSignal) => request<StorageIO>(`/api/v1/overview/storage-io?minutes=${minutes}&disk=${encodeURIComponent(disk)}`, { signal }),
   listSchedules: () => request<CollectionSchedule[]>("/api/v1/collection-schedules"),
   saveSchedule: (payload: CollectionScheduleInput, id?: string) =>
     request<CollectionSchedule>(`/api/v1/collection-schedules${id ? `/${id}` : ""}`, {
