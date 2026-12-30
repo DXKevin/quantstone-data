@@ -1,5 +1,9 @@
 # Agent 工作交接
 
+## 2026-12-30 本机文件归档
+
+- 主目录下的 L2 临时工具、前端备份和迁移日志已分别移至项目的 `var/tmp/l2_migration/`、`var/backups/quantstone-cache/` 和 `var/logs/quantstone-data-migrate-20261228.log`。9 个文件移动前后 SHA-256 一致，均由 Git 忽略。未修改运行代码或正式数据。
+
 ## 2026-12-26 TuShare 股票指数权重历史已发布
 
 - 已按用户要求保留负权重，改为警告并记录明细。非有限值、超过 100、空值及主键异常仍拦截。532 项 pytest、ruff 通过，未改前端。
@@ -574,7 +578,7 @@
   它只执行一次，不是开机启动服务。取消可停止该服务或在同audit目录创建CANCEL_RESUME。
   状态见resume-status.json，日志resume.log；若失败保留STOP且不自动盲目重试部署。
 - 当前正式转换暂停；原始文件、已发布分区、旧盘partial全部保留。旧前端备份在
-  /home/quantadmin/quantstone-cache/web-dist-before-time-fix-20261216。
+  var/backups/quantstone-cache/web-dist-before-time-fix-20261216。
 - 用户要求缓存归项目var管理；已同文件系统rename至上述var/cache路径，10个文件（6份Parquet）
   inode和大小完全不变，state及自动续跑脚本同步更新，等待服务已重新启动；未重启Web。
   迁移证据见maintenance/sz-time-repair-20261216/project-var-migration.json。
@@ -1128,7 +1132,7 @@
   **1,670 个分区、481,295,947 行**；
 - Wind L2 旧单输出任务留下的 `2026-11-20/2026-11-23` trade 缺口已由联合修复任务
   `bf8a1c1c` 补齐，压缩包和解压缓存已清理；Wind 后续缓存目录统一为 `cache/wind_l2`；
-- 中泰真实数据已完成转换和导入；临时脚本仍保留在 `/home/quantadmin/l2_migration/`，
+- 中泰真实数据已完成转换和导入；临时脚本仍保留在 `var/tmp/l2_migration/`，
   不在 Git 仓库内；
 - 独立 Python SDK 位于 `sdk/python/`，包名 `quantstone-sdk`，导入 `quantstone_sdk`；
   支持 `datasets/describe/coverage/read/read_pandas/download`；
@@ -1694,8 +1698,8 @@ python -m pip install -e sdk/python
   `000/001/002/003/300/301/302`，源数据只覆盖上午 09:15–11:30；
 - 中泰 trade 的 `side` 直接比较 `BidApplSeqNum` / `OfferApplSeqNum`，不需要 join order；
 - 临时脚本不在 Git 仓库内：
-  - `/home/quantadmin/l2_migration/convert_wind_l2.py`
-  - `/home/quantadmin/l2_migration/convert_zhongtai_l2.py`
+  - `var/tmp/l2_migration/convert_wind_l2.py`
+  - `var/tmp/l2_migration/convert_zhongtai_l2.py`
   - 同目录两个 README。
 
 尚未完成：
@@ -2084,7 +2088,7 @@ OfferApplSeqNum   -> ask_order_no
 - 中泰 trade 没有 BS 标志，但 trade 自带 `BidApplSeqNum`/`OfferApplSeqNum`，单频道下直接比较两个 ID 即可还原主动方，不需要 join order；Wind 对照 6,987 万笔 100% 一致，撤单为空；
 - 中泰 trade 没有委托代码，`order_code` 导入时填 0 或空；
 - `OrderType` 2/1/U 和 `Side` 1/2 的映射是读取归一化假设，需要按中泰源文档再确认；
-- 中泰临时转换脚本已写：`/home/quantadmin/l2_migration/convert_zhongtai_l2.py`，
+- 中泰临时转换脚本已写：`var/tmp/l2_migration/convert_zhongtai_l2.py`，
   仅保留股票前缀，trade 的 `side` 直接比较 `BidApplSeqNum`/`OfferApplSeqNum`，未跑数据；
 - 中泰扫描器 `zhongtai_l2_sz` 已注册，包含 `import_order`/`import_trade`；
 - 中泰契约和扫描器的小数据集成测试已通过，真实数据尚未转换/导入。
@@ -2093,7 +2097,7 @@ OfferApplSeqNum   -> ask_order_no
 
 完成：
 
-- 临时转换脚本保存在 `/home/quantadmin/l2_migration/convert_wind_l2.py`，说明见同目录
+- 临时转换脚本保存在 `var/tmp/l2_migration/convert_wind_l2.py`，说明见同目录
   `README.md`；脚本不属于前后端项目，按契约重写列名/类型并输出到
   `/home/hhd_data/quantstone-data/imports/wind_l2/sz`；
 - 转换脚本在 `20261118` 上验证：order 116,393,103 行、trade 104,411,003 行，耗时约
