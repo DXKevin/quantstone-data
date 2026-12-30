@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { HardDrive } from "lucide-react";
+import { ChevronDown, ChevronUp, HardDrive } from "lucide-react";
 import { api, type StorageIO } from "./api";
 import "./storageMonitor.css";
 
@@ -33,6 +33,7 @@ function Trend({ points, minutes }: { points: StorageIO["points"]; minutes: numb
 }
 
 export default function StorageMonitor() {
+  const [expanded, setExpanded] = useState(() => localStorage.getItem("qs-storage-expanded") === "1");
   const [minutes, setMinutes] = useState(1);
   const [disk, setDisk] = useState("");
   const [data, setData] = useState<StorageIO>();
@@ -47,12 +48,12 @@ export default function StorageMonitor() {
       controller = new AbortController();
       const { signal } = controller;
       try {
-        const next = await api.storageIO(minutes, disk, signal);
+        const next = await api.storageIO(expanded ? minutes : 1, expanded ? disk : "", signal);
         if (!signal.aborted) { setData(next); setError(false); }
       } catch {
         if (!signal.aborted) setError(true);
       } finally {
-        if (!signal.aborted) timer = window.setTimeout(poll, 1000);
+        if (!signal.aborted) timer = window.setTimeout(poll, expanded ? 1000 : 30000);
       }
     }
     setData(undefined);
@@ -63,7 +64,7 @@ export default function StorageMonitor() {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [minutes, disk]);
+  }, [minutes, disk, expanded]);
 
   const entries = Object.entries(data?.disks ?? {});
   const online = entries.filter(([, d]) => d.online);
@@ -75,15 +76,26 @@ export default function StorageMonitor() {
     <div className="io-header">
       <h2><HardDrive size={17}/> 正式数据盘</h2>
       {!unavailable && data && <small>{online.length}/{entries.length} 在线 · 可用 {capacity(free)} / {capacity(total)} TiB</small>}
+      {!expanded && unavailable && <small>监控暂不可用</small>}
       <div className="io-controls">
+        {expanded && <>
         <select aria-label="选择趋势磁盘" value={disk} onChange={e => setDisk(e.target.value)}>
           <option value="">全部磁盘</option>
           {entries.map(([name]) => <option key={name} value={name}>{name.toUpperCase()}</option>)}
         </select>
         {[1, 5, 30].map(n => <button key={n} aria-pressed={minutes === n} onClick={() => setMinutes(n)}>{n} 分钟</button>)}
+        </>}
+        <button type="button" className="io-toggle" aria-expanded={expanded}
+          aria-controls="storage-details" onClick={() => {
+            setExpanded(!expanded);
+            localStorage.setItem("qs-storage-expanded", expanded ? "0" : "1");
+          }}>
+          {expanded ? <>收起 <ChevronUp size={15}/></> : <>展开监控 <ChevronDown size={15}/></>}
+        </button>
       </div>
     </div>
-    {unavailable ? <p>磁盘监控暂不可用，正在重试。</p> : !data ? <p>正在读取磁盘信息…</p> : <>
+    <div id="storage-details" hidden={!expanded}>
+    {expanded && (unavailable ? <p>磁盘监控暂不可用，正在重试。</p> : !data ? <p>正在读取磁盘信息…</p> : <>
       <div className="io-legend">
         <span style={{color: colors[0]}}>读取 <b>{speed(last?.[1])}</b> MB/s</span>
         <span style={{color: colors[1]}}>写入 <b>{speed(last?.[2])}</b> MB/s</span>
@@ -108,6 +120,7 @@ export default function StorageMonitor() {
         })}</tbody>
       </table></div>
       <p>统计整盘所有进程的读写，含回测和归档。点击盘名查看单盘趋势，虚线表示繁忙度。历史保留 30 分钟，服务重启后重新采样。</p>
-    </>}
+    </>)}
+    </div>
   </section>;
 }

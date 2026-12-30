@@ -2,7 +2,7 @@
 .io-panel small,.io-panel p,.io-trend span { font-size:11px; color:var(--muted); }
 .io-panel p { margin:0; padding:12px 20px; line-height:1.6; }
 .io-header,.io-legend,.io-header h2,.io-controls { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
-.io-header { padding:14px 20px; border-bottom:1px solid var(--line); }
+.io-header { padding:14px 20px;  }
 .io-header h2 { font-size:15px; gap:7px; margin:0; }
 .io-controls { margin-left:auto; gap:3px; }
 .io-panel button,.io-controls select { cursor:pointer; font-size:12px; color:var(--ink); background:white; border:0; padding:6px 9px; border-radius:5px; }
@@ -24,3 +24,6 @@
 .io-panel meter { width:48px; margin-right:4px; }
 .io-panel meter::-webkit-meter-optimum-value { background:var(--green); }
 @media(max-width:700px){.io-controls,.io-legend small { margin-left:0; }.io-legend{gap:6px 12px}.io-controls select{max-width:115px}}
+
+.io-panel .io-toggle { display:inline-flex; align-items:center; gap:4px; color:var(--green); }
+.io-panel #storage-details { border-top:1px solid var(--line); }
