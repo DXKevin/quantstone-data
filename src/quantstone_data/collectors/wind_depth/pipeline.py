@@ -30,6 +30,7 @@ from .schema import (
     depth_group,
     schema_for,
 )
+from .volume import restore_volume
 
 
 def _check_cancel(context):
@@ -166,7 +167,8 @@ def _read_stock(path: Path, expected: date, symbol: str, *, anomaly_sink=None) -
             0, SCHEMA.field("symbol"),
             pa.array([canonical_symbol(symbol, group)] * table.num_rows, pa.string()),
         )
-    return table.sort_by([("event_time", "ascending"), ("source_row_no", "ascending")])
+    table = table.sort_by([("event_time", "ascending"), ("source_row_no", "ascending")])
+    return restore_volume(table, anomaly_sink)
 
 
 def convert_day(

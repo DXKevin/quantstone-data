@@ -480,3 +480,51 @@ def test_overflow_does_not_hide_malformed_value(tmp_path):
     with pytest.raises(pa.ArrowInvalid):
         pipeline.convert_day(source, {'sz': target}, DAY)
     assert not target.exists()
+
+
+def test_volume_wrap_restores_each_boundary_and_keeps_small_correction(tmp_path):
+    modulus = 2**32
+    jump = {"当日累计成交量": "10", "成交量": str(20 - modulus), "成交额": "20",
+            "最高价": "10100", "最低价": "9900"}
+    high = {"当日累计成交量": str(modulus - 10)}
+    path = write_csv(tmp_path, "600000.SH", [
+        high, jump, high, jump, {"当日累计成交量": "9", "成交量": "-1"},
+    ])
+    events = []
+    table = pipeline._read_stock(path, DAY, "600000.SH", anomaly_sink=events.append)
+    assert table["total_volume"].type == pa.int64()
+    assert table["total_volume"].to_pylist() == [
+        modulus - 10, modulus + 10, 2 * modulus - 10, 2 * modulus + 10, 2 * modulus + 9]
+    assert table["volume"].to_pylist() == [0, 20, 0, 20, -1]
+    assert [e["source_row_no"] for e in events] == [2, 4]
+    assert pipeline.restore_volume(table).equals(table)
+    artifact = tmp_path / "depth.parquet"
+    pq.write_table(table, artifact)
+    assert review_depth(context(artifact), "sh").passed
+    field = table.schema.field("total_volume")
+    bad = table.set_column(table.schema.get_field_index(field.name), field,
+                           pa.array([modulus - 10, 10, 1, 2, 3]))
+    pq.write_table(bad, artifact)
+    assert not review_depth(context(artifact), "sh").passed
+
+
+def test_volume_wrap_without_price_evidence_blocks_conversion(tmp_path):
+    path = write_csv(tmp_path, "600000.SH", [
+        {"当日累计成交量": "4294967290"},
+        {"当日累计成交量": "0", "成交量": "-4294967290", "成交笔数": "1"},
+    ])
+    with pytest.raises(ValueError, match="量价不符"):
+        pipeline._read_stock(path, DAY, "600000.SH")
+
+
+def test_midday_zero_snapshot_does_not_add_high_bits(tmp_path):
+    path = write_csv(tmp_path, "600000.SH", [
+        {"当日累计成交量": "3000000000"},
+        {"时间": "113000000", "成交量": "-3000000000"},
+        {"时间": "113002000", "当日累计成交量": "3000000001"},
+    ])
+    table = pipeline._read_stock(path, DAY, "600000.SH")
+    assert table["total_volume"].to_pylist() == [3000000000, 0, 3000000001]
+    artifact = tmp_path / "depth.parquet"
+    pq.write_table(table, artifact)
+    assert review_depth(context(artifact), "sh").passed

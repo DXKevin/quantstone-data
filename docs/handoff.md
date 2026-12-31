@@ -1,5 +1,11 @@
 # Agent 工作交接
 
+## 2026-12-31 盘口累计量回绕修复，历史扫描进行中
+
+- 2026-11-05 案例实际来自 Wind，原包已经回绕。已用逐笔和日线复核。沪市 ETF 当日分区已审核重发，12 只证券共 20 处，正式回读通过。下游按 Catalog 发布信息自动换版本，未改回测。四类 Wind 盘口转换和审核已部署，详见 wind-depth.md。544 项 pytest 和 Ruff 通过，未改前端。
+- 本机一次性用户服务 quantstone-volume-tb、quantstone-volume-zhongtai 扫描启动时的 836、11384 个分区。脚本及日志在 var/tmp/volume/，tb.jsonl 和 zhongtai.jsonl 为修复前记录。各累计列三项分别是回落次数、大幅回落次数和负值行数。hits 包含大幅回落或日线大额差异，不能直接认作溢出。2014 无本地日线。
+- quantstone-volume-repair 跟随 Wind 扫描逐日校验、目录审核、替换和回读。先查看 example.log、repair.log 中 published 和异常，勿重复发起或打断导入。待核对两份扫描文件的 error、剩余 hits、金额和笔数大幅回落及非占位回落，特别是中泰只扫未自动修复。午间全零行保留，不能宣称所有证券已单调。修复后旧转换凭据不代表当前正式版本。
+
 ## 2026-12-30 TuShare A股每日指标已上线，历史回补进行中
 
 - 已部署并启用 tushare.cn.stock.daily_basic，19 列，每天 22:10 增量。真实首次、增量、范围修复成功。1990 年 9 个交易日合并前后 34 行一致，HTTP 与本地 SDK 验证通过。541 项 pytest 和 Ruff 通过，仅后端变更，复用既有前端。
