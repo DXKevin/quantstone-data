@@ -1,5 +1,11 @@
 # Agent 工作交接
 
+## 2027-01-01 日线对账日期修复，后台重新核验
+
+- 修复一次性 var/tmp/volume/audit.py，接入 scripts/depth_daily_volume.py。股票日线 2015 至 2025 年和 2026 年截至 11 月 19 日使用年度合并文件。已按 trade_date 和 ts_code 对账，2024-10-09、10-31 深市股票全截面差异与缺失均为零。未修改正式数据。547 项 pytest 和 Ruff 通过。
+- 原补扫已停止，由 quantstone-volume-date-check 接替。启动时需重核 1231 个已扫年度分区、续扫 4821 个未成功分区，同时复核重发和新增分区。旧日志备份在 var/tmp/volume/*.before-date-fix。新结果追加到 tb.jsonl、zhongtai.jsonl，按 ds、d 取最后一条，年度文件必须有 date_checked=true，旧结果未覆盖前不能用于判断差异。检查 date-check.log 和逐分区 error，2014 年无日线覆盖。
+- 上轮 17 个 Wind 分区已全部重发。2025-01-15 中泰深市股票及 ETF 从原包重建均与迁移文件 SHA256 一致。
+
 ## 2027-01-01 故障盘迁移完成，盘口补扫与重审进行中
 
 - h006-a 自检失败，继续独立只读挂载，勿恢复写入。正式路径未变，合并分支依次为 h006-b、internal-a、internal-b。服务器已备份旧配置，三盘检查、服务健康检查和 HTTP Catalog 通过。h006-b 还剩约 230 GiB，辅助目录位于 internal-a，原有定时采集随服务恢复。
