@@ -528,3 +528,24 @@ def test_midday_zero_snapshot_does_not_add_high_bits(tmp_path):
     artifact = tmp_path / "depth.parquet"
     pq.write_table(table, artifact)
     assert review_depth(context(artifact), "sh").passed
+
+
+@pytest.mark.parametrize("amount", [0, 20])
+def test_volume_wrap_zero_increment_needs_independent_evidence(tmp_path, amount):
+    rows = [
+        {"当日累计成交量": str(2**32 - 10), "当日成交额": "500", "成交笔数": "10"},
+        {"当日累计成交量": "10", "成交量": "0", "成交额": str(amount),
+         "当日成交额": "520", "成交笔数": "11", "最高价": "10100", "最低价": "9900"},
+    ]
+    path = write_csv(tmp_path, "600000.SH", rows)
+    t = pipeline._read_stock(path, DAY, "600000.SH")
+    assert t["volume"][1].as_py() == t["amount"][1].as_py() == 20
+    assert sum(t["volume"].to_pylist()) == 2**32 + 10
+    if amount == 0:
+        assert sum(t["amount"].to_pylist()) == 520
+    assert t["total_volume"][1].as_py() == 2**32 + 10
+    assert pipeline.restore_volume(t).equals(t)
+    rows[1]["成交笔数"] = "10"
+    path = write_csv(tmp_path, "600001.SH", rows)
+    with pytest.raises(ValueError, match="量价不符"):
+        pipeline._read_stock(path, DAY, "600001.SH")
